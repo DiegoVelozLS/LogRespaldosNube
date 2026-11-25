@@ -928,45 +928,17 @@ const DocumentRepository: React.FC<DocumentRepositoryProps> = ({
       ) : (
         <div className="space-y-8">
           {/* ================= SECCIÓN DE CARPETAS COINCIDENTES ================= */}
-          {(filteredFolders.length > 0 || (selectedCategory && !isSearchActive && typeFilter === 'ALL')) && (
+          {filteredFolders.length > 0 && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                   <span>Carpetas</span>
-                  {filteredFolders.length > 0 && (
-                    <span className="text-slate-300 font-normal">({filteredFolders.length})</span>
-                  )}
+                  <span className="text-slate-300 font-normal">({filteredFolders.length})</span>
                 </h2>
               </div>
 
               {viewMode === 'grid' ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {/* Tarjeta para subir nivel cuando estamos dentro de una carpeta */}
-                  {selectedCategory && !isSearchActive && typeFilter === 'ALL' && (
-                    <button
-                      onClick={handleGoBack}
-                      className="group relative bg-slate-50/80 hover:bg-blue-50/50 rounded-xl border border-dashed border-slate-300 hover:border-blue-400 hover:shadow-xs transition-all duration-200 text-left p-5 flex items-center gap-3.5"
-                      title={folderBreadcrumbs.length > 1 ? `Regresar a ${folderBreadcrumbs[folderBreadcrumbs.length - 2].name}` : 'Regresar a Repositorio'}
-                    >
-                      <div className="p-3 bg-white rounded-lg text-slate-500 group-hover:text-blue-600 border border-slate-200 group-hover:border-blue-200 transition-colors shrink-0 shadow-2xs">
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 17l-5-5m0 0l5-5m-5 5h12" />
-                        </svg>
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-blue-600 font-mono">..</span>
-                          <h3 className="text-sm font-semibold text-slate-700 group-hover:text-blue-700 transition-colors truncate">
-                            Subir nivel ({folderBreadcrumbs.length > 1 ? folderBreadcrumbs[folderBreadcrumbs.length - 2].name : 'Repositorio'})
-                          </h3>
-                        </div>
-                        <p className="text-xs text-slate-400 font-light truncate">
-                          Regresar a la carpeta superior
-                        </p>
-                      </div>
-                    </button>
-                  )}
-
                   {filteredFolders.map((category) => {
                     const colors = CATEGORY_COLORS[category.id] || CATEGORY_COLORS.default;
                     return (
@@ -1002,30 +974,6 @@ const DocumentRepository: React.FC<DocumentRepositoryProps> = ({
                 </div>
               ) : (
                 <div className="bg-white border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 shadow-xs">
-                  {/* Fila para subir nivel en vista de lista */}
-                  {selectedCategory && !isSearchActive && typeFilter === 'ALL' && (
-                    <div
-                      onClick={handleGoBack}
-                      className="group flex items-center justify-between gap-3.5 px-4 py-2.5 bg-slate-50/60 hover:bg-blue-50/60 transition-colors cursor-pointer text-left"
-                      title={folderBreadcrumbs.length > 1 ? `Regresar a ${folderBreadcrumbs[folderBreadcrumbs.length - 2].name}` : 'Regresar a Repositorio'}
-                    >
-                      <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                        <div className="h-9 w-9 rounded-lg bg-white border border-slate-200 text-slate-500 flex items-center justify-center shrink-0 group-hover:border-blue-300 group-hover:text-blue-600 transition-colors">
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 17l-5-5m0 0l5-5m-5 5h12" />
-                          </svg>
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-semibold text-slate-700 group-hover:text-blue-600 transition-colors truncate">
-                            <span className="font-mono text-blue-600 font-bold mr-1.5">..</span>
-                            Subir nivel <span className="font-normal text-slate-500 text-xs">({folderBreadcrumbs.length > 1 ? folderBreadcrumbs[folderBreadcrumbs.length - 2].name : 'Repositorio'})</span>
-                          </p>
-                        </div>
-                      </div>
-                      <span className="text-xs text-slate-400 group-hover:text-blue-600 font-light shrink-0">Subir un nivel</span>
-                    </div>
-                  )}
-
                   {filteredFolders.map((category) => (
                     <div
                       key={category.id}
