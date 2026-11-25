@@ -57,8 +57,40 @@ const DocumentRepository: React.FC<DocumentRepositoryProps> = ({
   const [rootDocuments, setRootDocuments] = useState<Document[]>([]);
   const [documents, setDocuments] = useState<Document[]>([]);
   const [allDocuments, setAllDocuments] = useState<Document[]>([]);
-  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [currentCategoryName, setCurrentCategoryName] = useState<string>('');
+
+  // Pila jerárquica de navegación de carpetas (Breadcrumbs)
+  const [folderBreadcrumbs, setFolderBreadcrumbs] = useState<Array<{ id: string; name: string }>>([]);
+
+  // Carpeta activa actual (última en la pila, o null si está en la raíz)
+  const currentFolder = folderBreadcrumbs.length > 0 ? folderBreadcrumbs[folderBreadcrumbs.length - 1] : null;
+  const selectedCategory = currentFolder ? currentFolder.id : null;
+  const currentCategoryName = currentFolder ? currentFolder.name : '';
+
+  const handleOpenFolder = (folder: { id: string; name: string }) => {
+    setFolderBreadcrumbs((prev) => {
+      // Evitar duplicar si por alguna razón ya es la última
+      if (prev.length > 0 && prev[prev.length - 1].id === folder.id) {
+        return prev;
+      }
+      return [...prev, { id: folder.id, name: folder.name }];
+    });
+    setSearchQuery('');
+  };
+
+  const handleGoBack = () => {
+    setFolderBreadcrumbs((prev) => (prev.length > 0 ? prev.slice(0, -1) : prev));
+    setSearchQuery('');
+  };
+
+  const handleNavigateToBreadcrumb = (index: number) => {
+    // index === -1 significa raíz (Repositorio)
+    if (index < 0) {
+      setFolderBreadcrumbs([]);
+    } else {
+      setFolderBreadcrumbs((prev) => prev.slice(0, index + 1));
+    }
+    setSearchQuery('');
+  };
 
   // Estados de carga y autenticación
   const [isLoading, setIsLoading] = useState(true);
@@ -82,8 +114,11 @@ const DocumentRepository: React.FC<DocumentRepositoryProps> = ({
   // Inicialización y navegación
   useEffect(() => {
     const normalizedCategoryId = initialCategoryId && initialCategoryId !== 'root' ? initialCategoryId : null;
-    setSelectedCategory(normalizedCategoryId);
-    setCurrentCategoryName(initialCategoryName || '');
+    if (normalizedCategoryId) {
+      setFolderBreadcrumbs([{ id: normalizedCategoryId, name: initialCategoryName || 'Carpeta' }]);
+    } else {
+      setFolderBreadcrumbs([]);
+    }
     setHighlightedDocumentId(initialDocumentId || null);
   }, [initialCategoryId, initialCategoryName, initialDocumentId]);
 
@@ -514,10 +549,26 @@ const DocumentRepository: React.FC<DocumentRepositoryProps> = ({
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-light text-slate-900 flex items-center gap-3">
-              <span className="text-slate-400">
-                <FolderIcon />
-              </span>
-              <span>
+              {selectedCategory && !isSearchActive ? (
+                <button
+                  onClick={handleGoBack}
+                  title={
+                    folderBreadcrumbs.length > 1
+                      ? `Regresar a "${folderBreadcrumbs[folderBreadcrumbs.length - 2].name}"`
+                      : 'Regresar a Repositorio'
+                  }
+                  className="p-1 -ml-1 text-slate-400 hover:text-blue-600 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
+                >
+                  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                  </svg>
+                </button>
+              ) : (
+                <span className="text-slate-400">
+                  <FolderIcon />
+                </span>
+              )}
+              <span className="truncate">
                 {isSearchActive
                   ? 'Búsqueda de Documentos'
                   : selectedCategory
@@ -754,29 +805,57 @@ const DocumentRepository: React.FC<DocumentRepositoryProps> = ({
 
         {/* ================= TRACKING DE DOCUMENTOS Y RUTA DE NAVEGACIÓN (DEBAJO DEL BUSCADOR) ================= */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 pb-2 border-b border-slate-200">
-          {/* Breadcrumb sutil y limpio, más grande, sin casita ni botón volver */}
-          <nav className="flex items-center gap-2.5 text-sm font-medium text-slate-400 uppercase tracking-widest flex-wrap">
+          {/* Breadcrumb jerárquico interactivo con botón Atrás */}
+          <nav className="flex items-center gap-2 text-sm font-medium text-slate-400 uppercase tracking-widest flex-wrap">
+            {folderBreadcrumbs.length > 0 && (
+              <button
+                onClick={handleGoBack}
+                title={
+                  folderBreadcrumbs.length > 1
+                    ? `Regresar a "${folderBreadcrumbs[folderBreadcrumbs.length - 2].name}"`
+                    : 'Regresar a la raíz (Repositorio)'
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:text-blue-600 bg-slate-100 hover:bg-blue-50 border border-slate-200 hover:border-blue-200 rounded-lg transition-colors shrink-0 normal-case mr-1"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                </svg>
+                <span>Atrás</span>
+              </button>
+            )}
+
             <button
-              onClick={() => {
-                setSelectedCategory(null);
-                setCurrentCategoryName('');
-                setSearchQuery('');
-              }}
+              onClick={() => handleNavigateToBreadcrumb(-1)}
               className={`hover:text-blue-600 transition-colors ${
-                !selectedCategory && !isSearchActive ? 'text-slate-900 font-bold' : 'text-slate-400'
+                folderBreadcrumbs.length === 0 && !isSearchActive ? 'text-slate-900 font-bold' : 'text-slate-400'
               }`}
             >
               Repositorio
             </button>
 
-            {selectedCategory && (
-              <>
-                <svg className="w-3.5 h-3.5 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                </svg>
-                <span className="text-slate-900 font-bold">{currentCategoryName}</span>
-              </>
-            )}
+            {folderBreadcrumbs.map((crumb, idx) => {
+              const isLast = idx === folderBreadcrumbs.length - 1;
+              return (
+                <React.Fragment key={crumb.id}>
+                  <svg className="w-3.5 h-3.5 text-slate-300 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                  </svg>
+                  {isLast && !isSearchActive ? (
+                    <span className="text-slate-900 font-bold max-w-[200px] sm:max-w-xs truncate" title={crumb.name}>
+                      {crumb.name}
+                    </span>
+                  ) : (
+                    <button
+                      onClick={() => handleNavigateToBreadcrumb(idx)}
+                      className="hover:text-blue-600 transition-colors max-w-[200px] sm:max-w-xs truncate text-slate-400 hover:underline"
+                      title={`Ir a ${crumb.name}`}
+                    >
+                      {crumb.name}
+                    </button>
+                  )}
+                </React.Fragment>
+              );
+            })}
 
             {isSearchActive && (
               <>
@@ -849,27 +928,51 @@ const DocumentRepository: React.FC<DocumentRepositoryProps> = ({
       ) : (
         <div className="space-y-8">
           {/* ================= SECCIÓN DE CARPETAS COINCIDENTES ================= */}
-          {filteredFolders.length > 0 && (
+          {(filteredFolders.length > 0 || (selectedCategory && !isSearchActive && typeFilter === 'ALL')) && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-xs font-semibold text-slate-400 uppercase tracking-widest flex items-center gap-2">
                   <span>Carpetas</span>
-                  <span className="text-slate-300 font-normal">({filteredFolders.length})</span>
+                  {filteredFolders.length > 0 && (
+                    <span className="text-slate-300 font-normal">({filteredFolders.length})</span>
+                  )}
                 </h2>
               </div>
 
               {viewMode === 'grid' ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {/* Tarjeta para subir nivel cuando estamos dentro de una carpeta */}
+                  {selectedCategory && !isSearchActive && typeFilter === 'ALL' && (
+                    <button
+                      onClick={handleGoBack}
+                      className="group relative bg-slate-50/80 hover:bg-blue-50/50 rounded-xl border border-dashed border-slate-300 hover:border-blue-400 hover:shadow-xs transition-all duration-200 text-left p-5 flex items-center gap-3.5"
+                      title={folderBreadcrumbs.length > 1 ? `Regresar a ${folderBreadcrumbs[folderBreadcrumbs.length - 2].name}` : 'Regresar a Repositorio'}
+                    >
+                      <div className="p-3 bg-white rounded-lg text-slate-500 group-hover:text-blue-600 border border-slate-200 group-hover:border-blue-200 transition-colors shrink-0 shadow-2xs">
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 17l-5-5m0 0l5-5m-5 5h12" />
+                        </svg>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-blue-600 font-mono">..</span>
+                          <h3 className="text-sm font-semibold text-slate-700 group-hover:text-blue-700 transition-colors truncate">
+                            Subir nivel ({folderBreadcrumbs.length > 1 ? folderBreadcrumbs[folderBreadcrumbs.length - 2].name : 'Repositorio'})
+                          </h3>
+                        </div>
+                        <p className="text-xs text-slate-400 font-light truncate">
+                          Regresar a la carpeta superior
+                        </p>
+                      </div>
+                    </button>
+                  )}
+
                   {filteredFolders.map((category) => {
                     const colors = CATEGORY_COLORS[category.id] || CATEGORY_COLORS.default;
                     return (
                       <button
                         key={category.id}
-                        onClick={() => {
-                          setSelectedCategory(category.id);
-                          setCurrentCategoryName(category.name);
-                          setSearchQuery('');
-                        }}
+                        onClick={() => handleOpenFolder(category)}
                         className="group relative bg-white rounded-xl border border-slate-200 hover:border-blue-300 hover:shadow-md transition-all duration-300 overflow-hidden text-left"
                       >
                         <div className={`absolute top-0 left-0 bottom-0 w-1 ${colors.accent} opacity-0 group-hover:opacity-100 transition-opacity`} />
@@ -899,14 +1002,34 @@ const DocumentRepository: React.FC<DocumentRepositoryProps> = ({
                 </div>
               ) : (
                 <div className="bg-white border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 shadow-xs">
+                  {/* Fila para subir nivel en vista de lista */}
+                  {selectedCategory && !isSearchActive && typeFilter === 'ALL' && (
+                    <div
+                      onClick={handleGoBack}
+                      className="group flex items-center justify-between gap-3.5 px-4 py-2.5 bg-slate-50/60 hover:bg-blue-50/60 transition-colors cursor-pointer text-left"
+                      title={folderBreadcrumbs.length > 1 ? `Regresar a ${folderBreadcrumbs[folderBreadcrumbs.length - 2].name}` : 'Regresar a Repositorio'}
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                        <div className="h-9 w-9 rounded-lg bg-white border border-slate-200 text-slate-500 flex items-center justify-center shrink-0 group-hover:border-blue-300 group-hover:text-blue-600 transition-colors">
+                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 17l-5-5m0 0l5-5m-5 5h12" />
+                          </svg>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-slate-700 group-hover:text-blue-600 transition-colors truncate">
+                            <span className="font-mono text-blue-600 font-bold mr-1.5">..</span>
+                            Subir nivel <span className="font-normal text-slate-500 text-xs">({folderBreadcrumbs.length > 1 ? folderBreadcrumbs[folderBreadcrumbs.length - 2].name : 'Repositorio'})</span>
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-xs text-slate-400 group-hover:text-blue-600 font-light shrink-0">Subir un nivel</span>
+                    </div>
+                  )}
+
                   {filteredFolders.map((category) => (
                     <div
                       key={category.id}
-                      onClick={() => {
-                        setSelectedCategory(category.id);
-                        setCurrentCategoryName(category.name);
-                        setSearchQuery('');
-                      }}
+                      onClick={() => handleOpenFolder(category)}
                       className="group relative flex items-center justify-between gap-3.5 px-4 py-3 hover:bg-slate-50 transition-colors cursor-pointer text-left"
                     >
                       <div className="flex items-center gap-3.5 min-w-0 flex-1">
