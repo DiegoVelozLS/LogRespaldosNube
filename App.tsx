@@ -21,9 +21,10 @@ import VpnManagement from './components/VpnManagement';
 import BackupFtpLogs from './components/BackupFtpLogs';
 import BackupFtpExplorer from './components/BackupFtpExplorer';
 import SyncCleanLogs from './components/SyncCleanLogs';
+import ServerMonitoring from './components/ServerMonitoring';
 import { systemSettingsService, ScheduleModuleVisibility } from './services/systemSettingsService';
 
-type TabType = 'home' | 'announcements' | 'documents' | 'employees' | 'backups' | 'register' | 'admin' | 'stats' | 'profile' | 'reports' | 'clients' | 'password-manager' | 'vpn' | 'backup-logs' | 'ftp-explorer' | 'sync-clean-logs';
+type TabType = 'home' | 'announcements' | 'documents' | 'employees' | 'backups' | 'register' | 'admin' | 'stats' | 'profile' | 'reports' | 'clients' | 'password-manager' | 'vpn' | 'backup-logs' | 'ftp-explorer' | 'sync-clean-logs' | 'server-monitoring';
 
 const App: React.FC = () => {
   const [user, setUser] = useState<User | null>(null);
@@ -276,6 +277,8 @@ const App: React.FC = () => {
   const canViewPasswordManager = isAdmin || isTech || isSoporte;
   // Gestión de VPN disponible para los mismos roles que el gestor de claves
   const canViewVpn = isAdmin || isTech || isSoporte;
+  // Monitoreo de servidores: mismos roles que VPN (eliminar es solo ADMIN, dentro del módulo)
+  const canViewServerMonitoring = isAdmin || isTech || isSoporte;
   // Solo ADMIN puede ver administración
   const canViewAdmin = isAdmin;
 
@@ -375,6 +378,15 @@ const App: React.FC = () => {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c2.485 0 4.5-4.03 4.5-9s-2.015-9-4.5-9m0 18c-2.485 0-4.5-4.03-4.5-9s2.015-9 4.5-9m-9 9a9 9 0 019-9" />
               </svg>
               <span className="font-medium">Gestión VPN</span>
+            </button>
+          )}
+
+          {canViewServerMonitoring && (
+            <button onClick={() => handleNavigate('server-monitoring')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition ${activeTab === 'server-monitoring' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:bg-slate-800'}`}>
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
+              </svg>
+              <span className="font-medium">Monitoreo Servidores</span>
             </button>
           )}
 
@@ -514,6 +526,7 @@ const App: React.FC = () => {
           {activeTab === 'clients' && <ClientDirectory user={user} />}
           {activeTab === 'password-manager' && <PasswordManager user={user} />}
           {activeTab === 'vpn' && <VpnManagement user={user} />}
+          {activeTab === 'server-monitoring' && canViewServerMonitoring && <ServerMonitoring user={user} />}
           {activeTab === 'reports' && modulesVisibility.module_backups_reports && <MonthlyReport user={user} />}
           {activeTab === 'backup-logs' && canViewBackupLogs && <BackupFtpLogs />}
           {activeTab === 'sync-clean-logs' && canViewBackupLogs && <SyncCleanLogs />}
