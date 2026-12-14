@@ -211,7 +211,10 @@ const ServerCard: React.FC<{
   server: MonitoredServer;
   thresholds: MonitoringThresholds;
   onOpen: () => void;
-}> = ({ server, thresholds, onOpen }) => {
+  isAdmin: boolean;
+  onDelete: () => void;
+  deleting?: boolean;
+}> = ({ server, thresholds, onOpen, isAdmin, onDelete, deleting }) => {
   const stale = isReportStale(server, thresholds);
   const reboot = needsReboot(server, thresholds);
   const uptimeHigh = (server.uptimeDays ?? 0) > thresholds.uptimeWarningDays;
@@ -319,14 +322,26 @@ const ServerCard: React.FC<{
       </div>
 
       {/* Pie */}
-      <div className="px-5 py-3 border-t border-slate-100 bg-slate-50">
+      <div className="px-5 py-3 border-t border-slate-100 bg-slate-50 flex items-center gap-2">
         <button
           onClick={onOpen}
           disabled={!server.lastReportId}
-          className="w-full px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition disabled:bg-slate-300 disabled:cursor-not-allowed"
+          className="flex-1 px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition disabled:bg-slate-300 disabled:cursor-not-allowed"
         >
           Ver auditoría completa
         </button>
+        {isAdmin && (
+          <button
+            onClick={onDelete}
+            disabled={deleting}
+            title="Eliminar servidor"
+            aria-label={`Eliminar servidor ${server.serverName}`}
+            className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 bg-white text-red-600 text-sm font-medium hover:bg-red-50 hover:border-red-300 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+          >
+            <Svg d={ICON.trash} className="w-4 h-4" />
+            <span className="hidden sm:inline">{deleting ? 'Eliminando...' : 'Eliminar'}</span>
+          </button>
+        )}
       </div>
     </div>
   );
@@ -433,6 +448,7 @@ const ServerMonitoring: React.FC<ServerMonitoringProps> = ({ user }) => {
   const [showThresholds, setShowThresholds] = useState(false);
   const [thresholdDraft, setThresholdDraft] = useState<MonitoringThresholds>(DEFAULT_THRESHOLDS);
   const [savingThresholds, setSavingThresholds] = useState(false);
+  const [deletingServerId, setDeletingServerId] = useState<string | null>(null);
 
   const showToast = useCallback((text: string, tone: 'ok' | 'error' = 'ok') => {
     setToast({ text, tone });
@@ -572,21 +588,24 @@ const ServerMonitoring: React.FC<ServerMonitoringProps> = ({ user }) => {
     }
   };
 
-  const handleDeleteServer = async () => {
-    if (!auditServer) return;
+  const handleDeleteServer = async (target: MonitoredServer | null = auditServer) => {
+    if (!isAdmin || !target) return;
     if (
       !window.confirm(
-        `¿Eliminar el servidor ${auditServer.serverName} y TODO su historial de reportes? Esta acción no se puede deshacer.`
+        `¿Eliminar el servidor ${target.serverName} y TODO su historial de reportes? Esta acción no se puede deshacer.`
       )
     )
       return;
+    setDeletingServerId(target.id);
     try {
-      await serverMonitorService.deleteServer(auditServer.id);
-      showToast('Servidor eliminado.');
-      closeAudit();
+      await serverMonitorService.deleteServer(target.id);
+      showToast(`Servidor ${target.serverName} eliminado.`);
+      if (auditServer?.id === target.id) closeAudit();
       loadData();
     } catch (err: any) {
       showToast(err?.message || 'No se pudo eliminar el servidor.', 'error');
+    } finally {
+      setDeletingServerId(null);
     }
   };
 
@@ -831,7 +850,15 @@ const ServerMonitoring: React.FC<ServerMonitoringProps> = ({ user }) => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-5">
           {filteredServers.map((s) => (
-            <ServerCard key={s.id} server={s} thresholds={thresholds} onOpen={() => openAudit(s)} />
+            <ServerCard
+              key={s.id}
+              server={s}
+              thresholds={thresholds}
+              onOpen={() => openAudit(s)}
+              isAdmin={isAdmin}
+              onDelete={() => handleDeleteServer(s)}
+              deleting={deletingServerId === s.id}
+            />
           ))}
         </div>
       )}
@@ -1247,10 +1274,12 @@ const ServerMonitoring: React.FC<ServerMonitoringProps> = ({ user }) => {
                   <Svg d={ICON.trash} className="w-4 h-4" /> Eliminar este reporte
                 </button>
                 <button
-                  onClick={handleDeleteServer}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-sm text-white hover:bg-red-700 transition"
+                  onClick={() => handleDeleteServer(auditServer)}
+                  disabled={deletingServerId === auditServer.id}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-sm text-white hover:bg-red-700 transition disabled:opacity-50"
                 >
-                  <Svg d={ICON.trash} className="w-4 h-4" /> Eliminar servidor
+                  <Svg d={ICON.trash} className="w-4 h-4" />{' '}
+                  {deletingServerId === auditServer.id ? 'Eliminando...' : 'Eliminar servidor'}
                 </button>
               </div>
             )}
