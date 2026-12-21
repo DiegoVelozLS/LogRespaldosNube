@@ -89,6 +89,7 @@ export interface User {
   email: string;
   password?: string;
   role: string;
+  employee?: Employee | null;
 }
 
 export enum BackupStatus {

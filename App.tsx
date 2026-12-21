@@ -511,7 +511,12 @@ const App: React.FC = () => {
             />
           )}
           {activeTab === 'documents' && <DocumentRepository initialCategoryId={documentNavigation?.categoryId} initialCategoryName={documentNavigation?.categoryName} initialDocumentId={documentNavigation?.documentId} />}
-          {activeTab === 'employees' && <EmployeeDirectory user={user} />}
+          {activeTab === 'employees' && (
+            <EmployeeDirectory
+              user={user}
+              onCurrentEmployeeUpdated={(emp) => setUser(prev => prev ? { ...prev, employee: emp } : prev)}
+            />
+          )}
           {activeTab === 'backups' && modulesVisibility.module_backups_panel && <Dashboard user={user} onRefresh={() => { }} onNavigateToRegister={(scheduleId) => {
             setSelectedTaskId(scheduleId);
             setActiveTab('register');
@@ -522,7 +527,12 @@ const App: React.FC = () => {
           }} />}
           {activeTab === 'admin' && <AdminPanel user={user} />}
           {activeTab === 'stats' && <AdminPanel user={user} initialTab="stats" />}
-          {activeTab === 'profile' && <AccountProfile user={user} />}
+          {activeTab === 'profile' && (
+            <AccountProfile
+              user={user}
+              onEmployeeUpdated={(emp) => setUser(prev => prev ? { ...prev, employee: emp } : prev)}
+            />
+          )}
           {activeTab === 'clients' && <ClientDirectory user={user} />}
           {activeTab === 'password-manager' && <PasswordManager user={user} />}
           {activeTab === 'vpn' && <VpnManagement user={user} />}

@@ -20,9 +20,10 @@ const DEPARTMENT_COLOR_MAP: Record<string, string> = Object.fromEntries(
 
 interface EmployeeDirectoryProps {
   user: User;
+  onCurrentEmployeeUpdated?: (employee: Employee | null) => void;
 }
 
-const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
+const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user, onCurrentEmployeeUpdated }) => {
   // ADMIN, TECH, y SOPORTE pueden crear/editar/eliminar empleados
   const isAdmin = user.role === UserRole.ADMIN;
   const isTech = user.role === UserRole.TECH;
@@ -39,11 +40,13 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
   const [selectedEmployee, setSelectedEmployee] = useState<Employee | null>(null);
 
   const [employees, setEmployees] = useState<Employee[]>([]);
+  const [intranetUsers, setIntranetUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreatingEmployee, setIsCreatingEmployee] = useState(false);
   const [isEditingEmployee, setIsEditingEmployee] = useState(false);
   const [isDeletingEmployee, setIsDeletingEmployee] = useState(false);
-  const [newEmployee, setNewEmployee] = useState<Partial<Employee>>({
+  const emptyEmployeeForm: Partial<Employee> = {
+    userId: '',
     name: '',
     lastName: '',
     email: '',
@@ -51,8 +54,11 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
     position: '',
     phone: '',
     extension: '',
+    birthday: '',
+    hireDate: '',
     role: 'SOPORTE'
-  });
+  };
+  const [newEmployee, setNewEmployee] = useState<Partial<Employee>>(emptyEmployeeForm);
 
   useEffect(() => {
     fetchEmployees();
@@ -60,8 +66,12 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
 
   const fetchEmployees = async () => {
     setIsLoading(true);
-    const data = await supabaseDataService.getEmployees();
-    setEmployees(data);
+    const [employeesData, usersData] = await Promise.all([
+      supabaseDataService.getEmployees(),
+      hasAccess ? supabaseDataService.getUsers() : Promise.resolve([])
+    ]);
+    setEmployees(employeesData);
+    setIntranetUsers(usersData);
     setIsLoading(false);
   };
 
@@ -73,8 +83,11 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
     const created = await supabaseDataService.saveEmployee(newEmployee as Employee);
     if (created) {
       setEmployees(prev => [...prev, created].sort((a, b) => (a.name + a.lastName).localeCompare(b.name + b.lastName)));
+      if (created.userId === user.id && onCurrentEmployeeUpdated) {
+        onCurrentEmployeeUpdated(created);
+      }
       setIsCreatingEmployee(false);
-      setNewEmployee({ name: '', lastName: '', email: '', department: '', position: '', phone: '', extension: '', role: 'SOPORTE' });
+      setNewEmployee(emptyEmployeeForm);
     } else {
       alert("Hubo un error al crear el empleado.");
     }
@@ -88,8 +101,16 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
 
     const result = await supabaseDataService.updateEmployee(selectedEmployee.id, newEmployee);
     if (result.success) {
-      setEmployees(prev => prev.map(emp => emp.id === selectedEmployee.id ? { ...emp, ...newEmployee } as Employee : emp));
-      setSelectedEmployee({ ...selectedEmployee, ...newEmployee } as Employee);
+      const updatedEmp = { ...selectedEmployee, ...newEmployee } as Employee;
+      setEmployees(prev => prev.map(emp => emp.id === selectedEmployee.id ? updatedEmp : emp));
+      setSelectedEmployee(updatedEmp);
+      if (onCurrentEmployeeUpdated) {
+        if (updatedEmp.userId === user.id) {
+          onCurrentEmployeeUpdated(updatedEmp);
+        } else if (selectedEmployee.userId === user.id && updatedEmp.userId !== user.id) {
+          onCurrentEmployeeUpdated(null);
+        }
+      }
       setIsEditingEmployee(false);
     } else {
       alert(`Hubo un error al actualizar el empleado.\n\nDetalle: ${result.error || 'Error desconocido'}`);
@@ -102,6 +123,9 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
     const result = await supabaseDataService.deleteEmployee(selectedEmployee.id);
     if (result.success) {
       setEmployees(prev => prev.filter(emp => emp.id !== selectedEmployee.id));
+      if (selectedEmployee.userId === user.id && onCurrentEmployeeUpdated) {
+        onCurrentEmployeeUpdated(null);
+      }
       setSelectedEmployee(null);
       setIsDeletingEmployee(false);
     } else {
@@ -109,21 +133,47 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
     }
   };
 
-  const startEditing = () => {
-    if (!selectedEmployee) return;
+  const startEditing = (employeeToEdit?: Employee) => {
+    const target = employeeToEdit || selectedEmployee;
+    if (!target) return;
+    setSelectedEmployee(target);
     setNewEmployee({
-      name: selectedEmployee.name,
-      lastName: selectedEmployee.lastName,
-      email: selectedEmployee.email,
-      department: selectedEmployee.department,
-      position: selectedEmployee.position,
-      phone: selectedEmployee.phone || '',
-      extension: selectedEmployee.extension || '',
-      birthday: selectedEmployee.birthday || '',
-      hireDate: selectedEmployee.hireDate || '',
-      role: selectedEmployee.role
+      userId: target.userId || '',
+      name: target.name,
+      lastName: target.lastName,
+      email: target.email,
+      department: target.department,
+      position: target.position,
+      phone: target.phone || '',
+      extension: target.extension || '',
+      birthday: target.birthday || '',
+      hireDate: target.hireDate || '',
+      role: target.role
     });
     setIsEditingEmployee(true);
+  };
+
+  const availableIntranetUsers = intranetUsers.filter(u => {
+    const linkedEmp = employees.find(e => e.userId === u.id);
+    if (!linkedEmp) return true;
+    return isEditingEmployee && selectedEmployee && linkedEmp.id === selectedEmployee.id;
+  });
+
+  const handleSelectIntranetUser = (selectedUserId: string) => {
+    const matchedUser = intranetUsers.find(u => u.id === selectedUserId);
+    if (!matchedUser) {
+      setNewEmployee(prev => ({ ...prev, userId: '' }));
+      return;
+    }
+
+    setNewEmployee(prev => ({
+      ...prev,
+      userId: matchedUser.id,
+      name: isCreatingEmployee && !prev.name ? matchedUser.name : prev.name,
+      lastName: isCreatingEmployee && !prev.lastName ? matchedUser.lastName : prev.lastName,
+      email: isCreatingEmployee && !prev.email ? matchedUser.email : prev.email,
+      role: matchedUser.role || prev.role
+    }));
   };
 
   // Lista fija de departamentos para filtros
@@ -345,8 +395,7 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            setSelectedEmployee(employee);
-                            startEditing();
+                            startEditing(employee);
                           }}
                           className="p-2 text-amber-600 hover:bg-amber-50 rounded-full transition"
                           title="Editar empleado"
@@ -463,8 +512,7 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setSelectedEmployee(employee);
-                                startEditing();
+                                startEditing(employee);
                               }}
                               className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition"
                               title="Editar empleado"
@@ -537,6 +585,11 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
                     <p className="text-slate-500">{selectedEmployee.position}</p>
                     <div className="mt-2 flex items-center justify-center gap-2">
                       {getRoleBadge(selectedEmployee.role)}
+                      {selectedEmployee.userId && (
+                        <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-emerald-100 text-emerald-700">
+                          Cuenta vinculada
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -700,16 +753,16 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
             <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4" onClick={() => {
               setIsCreatingEmployee(false);
               setIsEditingEmployee(false);
-              setNewEmployee({ name: '', lastName: '', email: '', department: '', position: '', phone: '', extension: '', role: 'SOPORTE' });
+              setNewEmployee(emptyEmployeeForm);
             }}>
-              <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6" onClick={(e) => e.stopPropagation()}>
+              <div className="bg-white rounded-2xl shadow-xl max-w-lg w-full p-6 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
                 <div className="flex justify-between items-center mb-6">
                   <h2 className="text-xl font-bold text-slate-800">{isEditingEmployee ? 'Editar Empleado' : 'Crear Nuevo Empleado'}</h2>
                   <button
                     onClick={() => {
                       setIsCreatingEmployee(false);
                       setIsEditingEmployee(false);
-                      setNewEmployee({ name: '', lastName: '', email: '', department: '', position: '', phone: '', extension: '', role: 'SOPORTE' });
+                      setNewEmployee(emptyEmployeeForm);
                     }}
                     className="text-slate-400 hover:text-slate-600"
                   >
@@ -720,6 +773,28 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
                 </div>
 
                 <form onSubmit={isEditingEmployee ? handleUpdateEmployee : handleCreateEmployee} className="space-y-4">
+                  {intranetUsers.length > 0 && (
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                      <label className="block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5">
+                        Cuenta de Intranet vinculada (opcional)
+                      </label>
+                      <select
+                        value={newEmployee.userId || ''}
+                        onChange={(e) => handleSelectIntranetUser(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 text-sm text-slate-700 bg-white"
+                      >
+                        <option value="">Sin cuenta vinculada (auto-vincular por email)</option>
+                        {availableIntranetUsers.map(u => (
+                          <option key={u.id} value={u.id}>
+                            {u.name} {u.lastName} ({u.email})
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Si el correo coincide con un usuario de la intranet, se vincula automáticamente.
+                      </p>
+                    </div>
+                  )}
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-slate-700 mb-1">Nombre *</label>
@@ -829,7 +904,7 @@ const EmployeeDirectory: React.FC<EmployeeDirectoryProps> = ({ user }) => {
                       onClick={() => {
                         setIsCreatingEmployee(false);
                         setIsEditingEmployee(false);
-                        setNewEmployee({ name: '', lastName: '', email: '', department: '', position: '', phone: '', extension: '', role: 'SOPORTE' });
+                        setNewEmployee(emptyEmployeeForm);
                       }}
                       className="px-4 py-2 text-slate-600 font-medium hover:bg-slate-100 rounded-lg transition"
                     >

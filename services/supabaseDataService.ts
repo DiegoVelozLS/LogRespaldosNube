@@ -37,6 +37,9 @@ export const supabaseDataService = {
     if (combined.toLowerCase().includes('target user not found')) {
       return 'No se encontro el usuario objetivo para resetear su PIN.';
     }
+    if (combined.toLowerCase().includes('idx_employees_user_id_unique')) {
+      return 'Ese usuario de la intranet ya está vinculado a otro empleado.';
+    }
     if (combined.toLowerCase().includes('duplicate key value violates unique constraint') || combined.toLowerCase().includes('idx_client_sql_credentials_company_name_uniq')) {
       return 'Ya existe un registro con este nombre de empresa en la bóveda. Prueba con otro nombre.';
     }
@@ -90,12 +93,14 @@ export const supabaseDataService = {
       console.log('Existing profile query result:', existingProfile, 'Error:', fetchError);
 
       if (existingProfile) {
+        const employee = await supabaseDataService.getEmployeeByUserId(existingProfile.id, existingProfile.email);
         return {
           id: existingProfile.id,
           name: existingProfile.name,
           lastName: existingProfile.last_name,
           email: existingProfile.email,
-          role: existingProfile.role || 'SOPORTE'
+          role: existingProfile.role || 'SOPORTE',
+          employee
         };
       }
 
@@ -130,12 +135,14 @@ export const supabaseDataService = {
       }
 
       if (newProfile) {
+        const employee = await supabaseDataService.getEmployeeByUserId(newProfile.id, newProfile.email);
         return {
           id: newProfile.id,
           name: newProfile.name,
           lastName: newProfile.last_name,
           email: newProfile.email,
-          role: newProfile.role || 'SOPORTE'
+          role: newProfile.role || 'SOPORTE',
+          employee
         };
       }
       return null;
@@ -160,12 +167,14 @@ export const supabaseDataService = {
         if (profileError) throw profileError;
 
         if (profile) {
+          const employee = await supabaseDataService.getEmployeeByUserId(profile.id, profile.email);
           return {
             id: profile.id,
             name: profile.name,
             lastName: profile.last_name,
             email: profile.email,
-            role: profile.role || 'SOPORTE'
+            role: profile.role || 'SOPORTE',
+            employee
           };
         }
       }
@@ -197,12 +206,14 @@ export const supabaseDataService = {
       }
 
       if (profile) {
+        const employee = await supabaseDataService.getEmployeeByUserId(profile.id, profile.email);
         return {
           id: profile.id,
           name: profile.name,
           lastName: profile.last_name,
           email: profile.email,
-          role: profile.role || 'SOPORTE'
+          role: profile.role || 'SOPORTE',
+          employee
         };
       }
       return null;
@@ -832,6 +843,65 @@ export const supabaseDataService = {
 
   // ==================== EMPLOYEES ====================
 
+  getEmployeeByUserId: async (userId: string, email?: string): Promise<Employee | null> => {
+    try {
+      const mapRow = (e: any): Employee => ({
+        id: e.id,
+        userId: e.user_id || '',
+        name: e.name,
+        lastName: e.last_name,
+        email: e.email,
+        department: e.department,
+        position: e.position,
+        phone: e.phone,
+        extension: e.extension,
+        birthday: e.birthday,
+        hireDate: e.hire_date,
+        photoUrl: e.photo_url,
+        role: e.role
+      });
+
+      const { data: linked, error: linkedError } = await supabase
+        .from('employees')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle();
+
+      if (linkedError) throw linkedError;
+      if (linked) return mapRow(linked);
+
+      // Fallback: buscar por email si aún no estaba vinculado y vincular automáticamente
+      if (email && email.trim()) {
+        const { data: byEmail, error: emailError } = await supabase
+          .from('employees')
+          .select('*')
+          .ilike('email', email.trim())
+          .is('user_id', null)
+          .limit(1)
+          .maybeSingle();
+
+        if (emailError) throw emailError;
+        if (byEmail) {
+          const { error: linkError } = await supabase
+            .from('employees')
+            .update({ user_id: userId })
+            .eq('id', byEmail.id)
+            .is('user_id', null);
+
+          if (!linkError) {
+            return mapRow({ ...byEmail, user_id: userId });
+          }
+          return mapRow(byEmail);
+        }
+      }
+
+      return null;
+    } catch (error) {
+      console.error('Get employee by userId error:', error);
+      return null;
+    }
+  },
+
   getEmployees: async (): Promise<Employee[]> => {
     try {
       const { data, error } = await supabase
@@ -868,7 +938,7 @@ export const supabaseDataService = {
       const { data, error } = await supabase
         .from('employees')
         .insert({
-          user_id: employee.userId || null,
+          user_id: employee.userId?.trim() || null,
           name: employee.name,
           last_name: employee.lastName,
           email: employee.email,
@@ -913,6 +983,7 @@ export const supabaseDataService = {
       const dbUpdates: Record<string, any> = {};
       
       // Mapping fields manually with transformation logic
+      if (updates.userId !== undefined) dbUpdates.user_id = updates.userId?.trim() || null;
       if (updates.name !== undefined) dbUpdates.name = updates.name;
       if (updates.lastName !== undefined) dbUpdates.last_name = updates.lastName;
       if (updates.email !== undefined) dbUpdates.email = updates.email;
