@@ -25,18 +25,25 @@ Por *parámetros del servidor* se entiende la ficha que aparece sobre el listado
 
 | Archivo | Responsabilidad |
 |---|---|
-| `components/VpnManagement.tsx` | Interfaz completa: pestañas por túnel, listado de empresas, detalle con sus equipos y todos los modales. |
-| `services/vpnService.ts` | Generación de claves Curve25519, armado de los archivos de configuración y todas las consultas a Supabase. |
+| `components/VpnManagement.tsx` | Interfaz completa: selector de servidores, pestañas por túnel, listado de empresas, detalle con sus equipos, estado de sincronización y todos los modales. |
+| `services/vpnService.ts` | Generación de claves Curve25519, armado de archivos `.conf`, generación de comandos de aprovisionamiento y consultas a Supabase. |
+| `api/vpn-agent.ts` | Endpoint serverless para el agente en Windows Server (`ping`, consulta de peers pendientes `pending` y confirmación `ack`). |
+| `api/vpn-provision.ts` | Endpoint serverless para canjear un `provision_token` y entregar el cliente en formato JSON, `.conf` o script PowerShell silencioso (`ps1`). |
 | `sql/create_vpn_management_tables.sql` | Script inicial: tablas, índices, triggers, políticas RLS y funciones RPC. |
 | `sql/add_private_key_to_vpn_peers.sql` | Migración que añade la columna `private_key` y actualiza la función `create_vpn_peer`. |
 | `sql/add_vpn_tunnels.sql` | Migración que introduce la tabla `vpn_tunnels`, vincula las empresas a un túnel y actualiza ambas funciones RPC. |
+| `sql/add_vpn_servers.sql` | Migración que introduce la tabla `vpn_servers` y agrupa los túneles por servidor independiente. |
+| `sql/add_vpn_automation.sql` | Migración para automatización: `agent_key`, sincronización automática con Windows Server (`sync_status`), `provision_token` y RPCs del agente y aprovisionamiento. |
 | `App.tsx` | Registro de la pestaña `vpn` en la navegación y montaje del componente. |
 
 ---
 
-## 3. Modelo de túneles
+## 3. Modelo de servidores y túneles
 
-Un **túnel** es un punto de acceso remoto independiente, con su propio endpoint, su propia clave pública de servidor y su propio espacio de direcciones. Cada empresa pertenece a exactamente un túnel, y en la interfaz cada túnel es una pestaña con sus propios totales de empresas y de PCs.
+A partir de la migración `add_vpn_servers.sql`, la jerarquía es **Servidor → Túnel → Empresa → Peer (PC)**:
+
+- Un **servidor** (`vpn_servers`) representa una instancia física o virtual independiente (por ejemplo, `Servidor 1` y `Servidor 2`), con su propia IP pública referencial y su `agent_key` para la sincronización automática.
+- Un **túnel** (`vpn_tunnels`) pertenece a un único servidor y define un punto de acceso remoto independiente, con su propio endpoint, clave pública de servidor y espacio de direcciones. Cada empresa pertenece a exactamente un túnel, y en la interfaz cada túnel es una pestaña con sus propios totales de empresas y de PCs.
 
 La instalación actual tiene tres:
 
@@ -75,11 +82,23 @@ El identificador visible de cada empresa se construye con el prefijo de su túne
 
 ## 5. Base de datos
 
+### Tabla `vpn_servers`
+
+| Columna | Descripción |
+|---|---|
+| `id` | Identificador UUID. |
+| `name` | Nombre único del servidor (ej. `Servidor 1`, `Servidor 2`). |
+| `host` | IP pública o etiqueta de referencia. |
+| `agent_key` | Clave secreta usada por el agente de Windows Server en la cabecera `X-Agent-Key`. |
+| `sort_order` | Orden de presentación en la interfaz. |
+| `status` | `Activo`, `Inactivo` o `Mantenimiento`. |
+
 ### Tabla `vpn_tunnels`
 
 | Columna | Descripción |
 |---|---|
 | `id` | Identificador UUID. |
+| `server_id` | Servidor (`vpn_servers`) al que pertenece el túnel (`ON DELETE RESTRICT`). |
 | `name` | Nombre visible del túnel, que es el rótulo de la pestaña. |
 | `kind` | `wireguard` o `radmin`. Determina si se generan claves y configuración. |
 | `endpoint_host` | IP pública o dominio del servidor. |
@@ -91,6 +110,8 @@ El identificador visible de cada empresa se construye con el prefijo de su túne
 | `address_cidr` | Máscara del `Address` del cliente. |
 | `persistent_keepalive` | Segundos de `PersistentKeepalive`. |
 | `file_prefix` | Prefijo del nombre del archivo `.conf` descargado. |
+| `wg_interface_name` | Nombre de la interfaz WireGuard en el servidor (usado por el agente). |
+| `auto_sync_server` | Si es `true`, los cambios de peers se encolan para sincronización automática con el agente. |
 | `sort_order` | Orden en que aparecen las pestañas. |
 | `status` | `Activo`, `Inactivo` o `Mantenimiento`. |
 
@@ -123,6 +144,11 @@ La restricción `unique_tunnel_company_number` es la que garantiza que el númer
 | `public_key` | Clave pública WireGuard del dispositivo. Vacía en túneles Radmin. |
 | `private_key` | Clave privada del dispositivo, necesaria para volver a generar el `.conf`. |
 | `notes` | Notas libres, usadas sobre todo en los equipos de Radmin. |
+| `sync_status` | Estado de sincronización con el servidor: `pending`, `synced`, `pending_remove`, `error` o `manual`. |
+| `synced_at` | Fecha de la última sincronización confirmada por el agente. |
+| `sync_error` | Último mensaje de error reportado por el agente si falló la sincronización. |
+| `provision_token` | Token único para aprovisionamiento automático del cliente. |
+| `provisioned_at` | Fecha en que se canjeó el token de aprovisionamiento. |
 | `status` | `Activo` o `Inactivo`. |
 | `created_by` | Usuario que lo registró. |
 
@@ -245,12 +271,42 @@ Sobre el alcance del acceso: el valor de `AllowedIPs` del cliente se define por 
 
 ---
 
-## 11. Instalación en una base de datos nueva
+## 11. Automatización: Agente Windows Server y aprovisionamiento de clientes
+
+A partir de octubre de 2026 (`sql/add_vpn_automation.sql`), los túneles con `auto_sync_server = true` soportan sincronización automática con el servidor WireGuard y despliegue silencioso en equipos Windows mediante dos endpoints serverless en `api/`:
+
+### Agente de sincronización (`api/vpn-agent.ts`)
+
+El servidor Windows consulta periódicamente este endpoint autenticándose con la cabecera `X-Agent-Key` (valor de `vpn_servers.agent_key`):
+
+- `GET /api/vpn-agent?action=ping` — Verificación de disponibilidad del servicio.
+- `GET /api/vpn-agent?action=pending` — Invoca el RPC `agent_get_pending_peers` y devuelve los peers con estado `pending` o `pending_remove` correspondientes a ese servidor.
+- `POST /api/vpn-agent?action=ack` — Tras aplicar el cambio con `wg.exe set`, el agente reporta `{ peer_id, success, error }` al RPC `agent_ack_peer_sync` para actualizar `sync_status`, `synced_at` y `sync_error`.
+
+### Aprovisionamiento automático de clientes (`api/vpn-provision.ts`)
+
+Cada peer dispone de un `provision_token` canjeable mediante el RPC `redeem_vpn_provision_token`. El endpoint acepta `token` y `format`:
+
+- `format=json` (por defecto): devuelve metadatos del equipo y el texto de configuración.
+- `format=conf`: descarga directamente el archivo `.conf`.
+- `format=ps1`: entrega un script PowerShell ejecutable (`irm <url> | iex`) que:
+  1. Verifica y solicita elevación de administrador.
+  2. Instala WireGuard silenciosamente (`msiexec /qn`) si no está presente.
+  3. Registra e inicia el túnel como servicio de Windows (`WireGuardTunnel$<nombre>`) sin abrir la GUI y borra el `.conf` temporal (WireGuard persiste la clave cifrada con DPAPI).
+  4. Realiza una prueba de `ping` contra la IP del servidor VPN.
+
+> **Variables de entorno requeridas en `api/`:** `SUPABASE_URL` (o `VITE_SUPABASE_URL`) y `SUPABASE_SERVICE_ROLE_KEY` (recomendado; tiene fallback a `SUPABASE_ANON_KEY`).
+
+---
+
+## 12. Instalación en una base de datos nueva
 
 Ejecutar en el SQL Editor de Supabase, en este orden:
 
 1. `sql/create_vpn_management_tables.sql`
 2. `sql/add_private_key_to_vpn_peers.sql`
 3. `sql/add_vpn_tunnels.sql`
+4. `sql/add_vpn_servers.sql`
+5. `sql/add_vpn_automation.sql`
 
-El primer script ya incluye la columna `private_key` en la definición de la tabla, por lo que el segundo solo es imprescindible en instalaciones que se crearon antes de ese cambio. El tercero crea la tabla de túneles, siembra los tres túneles actuales, asigna al principal todas las empresas que ya existían y reemplaza las dos funciones RPC por sus versiones con soporte de túnel. Los tres son seguros de volver a ejecutar, ya que usan `IF NOT EXISTS` y `CREATE OR REPLACE`.
+El primer script ya incluye la columna `private_key` en la definición de la tabla, por lo que el segundo solo es imprescindible en instalaciones que se crearon antes de ese cambio. Los scripts `add_vpn_tunnels.sql`, `add_vpn_servers.sql` y `add_vpn_automation.sql` son idempotentes (`IF NOT EXISTS` y `CREATE OR REPLACE`).

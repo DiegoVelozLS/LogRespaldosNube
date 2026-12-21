@@ -1,7 +1,7 @@
 import { supabase } from './supabaseClient';
 
 // ================================================================
-// Monitoreo de Servidores
+// Estado de Servidores
 // ----------------------------------------------------------------
 // Lee y registra los reportes semanales generados por
 // Reporte-Semanal-Servidor.ps1. Toda carga pasa por la función
@@ -545,7 +545,7 @@ export const serverMonitorService = {
           disk_min_free_pct: t.diskMinFreePct,
           stale_report_days: t.staleReportDays,
         },
-        description: 'Umbrales de alerta del módulo Monitoreo de Servidores',
+        description: 'Umbrales de alerta del módulo Estado de Servidores',
         updated_at: new Date().toISOString(),
         ...(userId ? { updated_by: userId } : {}),
       },

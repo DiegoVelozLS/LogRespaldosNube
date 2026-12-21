@@ -463,7 +463,7 @@ const ServerMonitoring: React.FC<ServerMonitoringProps> = ({ user }) => {
       setServers(srv);
       setThresholds(thr);
     } catch (err: any) {
-      console.error('Error al cargar el monitoreo de servidores:', err);
+      console.error('Error al cargar el estado de servidores:', err);
       setError(
         err?.message?.includes('monitored_servers')
           ? 'No se encontraron las tablas del módulo. Ejecuta sql/create_server_monitoring_tables.sql en Supabase.'
@@ -709,7 +709,7 @@ const ServerMonitoring: React.FC<ServerMonitoringProps> = ({ user }) => {
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
-            <Svg d={ICON.server} className="w-6 h-6" /> Monitoreo de Servidores
+            <Svg d={ICON.server} className="w-6 h-6" /> Estado de Servidores
           </h1>
           <p className="text-slate-500 text-sm">
             Reportes semanales de salud, rendimiento y seguridad de los servidores Windows.

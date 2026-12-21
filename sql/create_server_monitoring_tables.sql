@@ -1,5 +1,5 @@
 -- ================================================================
--- MONITOREO DE SERVIDORES - SCRIPT DE BASE DE DATOS (SUPABASE)
+-- ESTADO DE SERVIDORES - SCRIPT DE BASE DE DATOS (SUPABASE)
 -- ================================================================
 -- Almacena los reportes semanales generados por Reporte-Semanal-Servidor.ps1.
 --
@@ -630,6 +630,6 @@ INSERT INTO public.system_settings (key, value, description)
 VALUES (
     'server_monitoring_thresholds',
     '{"uptime_warning_days": 60, "disk_min_free_pct": 15, "stale_report_days": 8}'::jsonb,
-    'Umbrales de alerta del módulo Monitoreo de Servidores'
+    'Umbrales de alerta del módulo Estado de Servidores'
 )
 ON CONFLICT (key) DO NOTHING;

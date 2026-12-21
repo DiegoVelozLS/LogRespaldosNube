@@ -1,3 +1,6 @@
+> [!WARNING]
+> **Documento histórico (febrero 2026).** Esta guía corresponde a la migración inicial desde `localStorage` a Supabase y solo cubre las 3 tablas originales. Para la referencia actual de base de datos, migraciones SQL, roles, Edge Functions y variables de entorno, consulta [documentación/BASE_DE_DATOS_Y_PERMISOS.md](documentación/BASE_DE_DATOS_Y_PERMISOS.md) y el [README.md](README.md).
+
 # 🚀 GUÍA COMPLETA DE CONFIGURACIÓN SUPABASE
 
 ## ✅ ESTADO ACTUAL
