@@ -111,7 +111,7 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
   const [activeServerId, setActiveServerId] = useState<string>('');
   const [isServerModalOpen, setIsServerModalOpen] = useState(false);
   const [editingServer, setEditingServer] = useState<VpnServer | null>(null);
-  const [showTunnelDetails, setShowTunnelDetails] = useState(false);
+  const [showTunnelDetails, setShowTunnelDetails] = useState(() => localStorage.getItem('vpnTunnelPanel') === 'open');
   const [tunnels, setTunnels] = useState<VpnTunnel[]>([]);
   const [activeTunnelId, setActiveTunnelId] = useState<string>('');
   const [isTunnelModalOpen, setIsTunnelModalOpen] = useState(false);
@@ -272,6 +272,31 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
     }
   };
 
+  // Aplica en el servidor y refresca la tabla. Devuelve el motivo si algo falló.
+  const applyOnServer = async (target: { peerId: string } | { tunnelId: string }) => {
+    let problem = '';
+    let total = 0;
+    try {
+      const result = await vpnService.applyOnServer({ action: 'apply', ...target });
+      total = result.total;
+      if (result.failed) problem = `${result.failed} de ${result.total}: ${result.error}`;
+    } catch (err: any) {
+      problem = err.message || 'Error inesperado';
+    }
+    if (selectedCompany) {
+      const refreshed = await vpnService.getCompanyWithPeers(selectedCompany.id);
+      if (refreshed) setSelectedCompany(refreshed.company);
+    }
+    return { problem, total };
+  };
+
+  const handleSync = async (target: { peerId: string } | { tunnelId: string }) => {
+    setActionLoading(true);
+    const { problem, total } = await applyOnServer(target);
+    setActionLoading(false);
+    alert(problem ? `No se pudo sincronizar. ${problem}` : `Sincronización correcta (${total} equipos).`);
+  };
+
   const handleCreatePeer = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!selectedCompany) return;
@@ -309,6 +334,11 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
       if (refreshed) {
         setSelectedCompany(refreshed.company);
       }
+
+      if (selectedTunnel.autoSyncServer) {
+        const { problem } = await applyOnServer({ peerId: result.peer.id });
+        if (problem) alert(`El equipo se creó, pero no quedó activo en el servidor. ${problem}`);
+      }
     } catch (err: any) {
       alert(`Error al crear equipo VPN: ${err.message || 'Ocurrió un error inesperado'}`);
     } finally {
@@ -319,7 +349,7 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
   const handleDeletePeer = async (peer: VpnPeer) => {
     const isAuto = selectedTunnel?.autoSyncServer;
     const promptMsg = isAuto
-      ? `¿Estás seguro de eliminar el equipo "${peer.deviceName}" (${peer.ip})?\n\nAl confirmar, se removerá en caliente de la memoria del Windows Server con wg.exe y se limpiará del archivo de configuración sin reiniciar el servicio ni desconectar a los otros clientes.`
+      ? `¿Estás seguro de eliminar el equipo "${peer.deviceName}" (${peer.ip})?\n\nAl confirmar, también se quitará del servidor VPN, sin desconectar a los demás equipos.`
       : `¿Estás seguro de eliminar el equipo "${peer.deviceName}" (${peer.ip})?`;
 
     if (!window.confirm(promptMsg)) {
@@ -330,9 +360,9 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
       setActionLoading(true);
       const res = await vpnService.deletePeer(peer.id);
       if (res?.action === 'pending_remove') {
-        alert(`Equipo "${peer.deviceName}" marcado para remoción en caliente en el Windows Server.`);
-      }
-      if (selectedCompany) {
+        const { problem } = await applyOnServer({ peerId: peer.id });
+        if (problem) alert(`El equipo quedó pendiente de eliminar. ${problem}`);
+      } else if (selectedCompany) {
         const refreshed = await vpnService.getCompanyWithPeers(selectedCompany.id);
         if (refreshed) {
           setSelectedCompany(refreshed.company);
@@ -343,41 +373,6 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
     } finally {
       setActionLoading(false);
     }
-  };
-
-  const handleRegenerateToken = async (peer: VpnPeer) => {
-    if (!window.confirm(`¿Deseas generar un nuevo Token de Activación para el equipo "${peer.deviceName}"? El token anterior quedará invalidado.`)) {
-      return;
-    }
-    try {
-      setActionLoading(true);
-      const newToken = await vpnService.regenerateProvisionToken(peer.id);
-      if (selectedPeerForConfig && selectedPeerForConfig.id === peer.id) {
-        setSelectedPeerForConfig({ ...selectedPeerForConfig, provisionToken: newToken, provisionedAt: undefined });
-      }
-      if (selectedCompany) {
-        const refreshed = await vpnService.getCompanyWithPeers(selectedCompany.id);
-        if (refreshed) setSelectedCompany(refreshed.company);
-      }
-      alert(`Nuevo Token de Activación generado: ${newToken}`);
-    } catch (err: any) {
-      alert(`Error al regenerar token: ${err.message || 'Error inesperado'}`);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  const downloadBatchInstaller = (token: string, deviceName: string) => {
-    const content = vpnService.generateBatchInstallerContent(token, window.location.origin, deviceName);
-    const blob = new Blob([content], { type: 'application/x-bat;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Instalar-VPN-${deviceName}.bat`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   const handleDeleteCompany = async () => {
@@ -568,30 +563,30 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
     switch (syncStatus) {
       case 'synced':
         return (
-          <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md text-[11px] font-bold inline-flex items-center gap-1" title="Inyectado y activo en el Windows Server">
+          <span className="px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md text-[11px] font-bold inline-flex items-center gap-1" title="Registrado en el servidor VPN">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-            En Servidor
+            Activo
           </span>
         );
       case 'pending':
         return (
-          <span className="px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-md text-[11px] font-bold animate-pulse inline-flex items-center gap-1" title="El Agente del Windows Server lo inyectará en caliente en breve">
+          <span className="px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-md text-[11px] font-bold inline-flex items-center gap-1" title="Todavía no se ha aplicado en el servidor">
             <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-            Sincronizando...
+            Pendiente
           </span>
         );
       case 'pending_remove':
         return (
-          <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-md text-[11px] font-bold inline-flex items-center gap-1" title="Removiendo de la memoria y archivo .conf en el servidor">
+          <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-md text-[11px] font-bold inline-flex items-center gap-1" title={syncError || 'Falta quitarlo del servidor'}>
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-            Removiendo...
+            Por eliminar
           </span>
         );
       case 'error':
         return (
-          <span className="px-2 py-0.5 bg-red-100 text-red-800 border border-red-300 rounded-md text-[11px] font-bold inline-flex items-center gap-1" title={syncError || 'Error al inyectar en Windows Server'}>
+          <span className="px-2 py-0.5 bg-red-100 text-red-800 border border-red-300 rounded-md text-[11px] font-bold inline-flex items-center gap-1" title={syncError || 'No se pudo aplicar en el servidor'}>
             <span className="w-1.5 h-1.5 rounded-full bg-red-600"></span>
-            Error Sync
+            Error
           </span>
         );
       case 'manual':
@@ -730,7 +725,7 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
             return (
               <button
                 key={t.id}
-                onClick={() => { setActiveTunnelId(t.id); setSearchTerm(''); setShowTunnelDetails(false); }}
+                onClick={() => { setActiveTunnelId(t.id); setSearchTerm(''); }}
                 className={`px-5 py-3 rounded-xl font-medium transition whitespace-nowrap flex items-center gap-3 border ${
                   isActive
                     ? 'bg-blue-600 text-white border-blue-600 shadow-md'
@@ -768,17 +763,29 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
           </div>
         )}
 
-        {activeTunnel && canManageTunnels && (
-          <div>
-            <button
-              onClick={() => setShowTunnelDetails(open => !open)}
-              className="text-xs font-bold text-slate-500 hover:text-slate-800 transition"
-            >
-              {showTunnelDetails ? 'Ocultar datos del túnel' : 'Ver datos del túnel'}
-            </button>
-            {showTunnelDetails && (
-              <div className="mt-2 bg-white px-4 py-3 rounded-xl shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        {/* Información del túnel activo: datos (solo administrador) y totales */}
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <button
+            onClick={() => {
+              localStorage.setItem('vpnTunnelPanel', showTunnelDetails ? 'closed' : 'open');
+              setShowTunnelDetails(!showTunnelDetails);
+            }}
+            className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-slate-50 transition text-left"
+            aria-expanded={showTunnelDetails}
+          >
+            <span className="text-sm font-bold text-slate-700">{showTunnelDetails ? '▾' : '▸'} Información del túnel</span>
+            {!showTunnelDetails && (
+              <span className="text-xs text-slate-500">
+                {tunnelCompanies.length} empresa(s) • {tunnelPcs} PC(s) • {tunnelActive} activa(s)
+              </span>
+            )}
+          </button>
+
+          {showTunnelDetails && (
+            <div className="border-t border-slate-200 p-4 space-y-4">
+              {activeTunnel && canManageTunnels && (
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                   <div>
                     <p className="text-[11px] text-slate-500 uppercase tracking-wider font-bold">Túnel</p>
                     <p className="font-bold text-sm text-slate-800">{activeTunnel.name}</p>
@@ -806,55 +813,53 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                       </div>
                     </>
                   )}
+                  </div>
+                  {activeTunnel.id && (
+                    <button
+                      onClick={() => { setEditingTunnel(activeTunnel); setIsTunnelModalOpen(true); }}
+                      className="text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 px-3 py-2 rounded-lg font-bold border border-blue-200 transition flex items-center gap-1.5 self-start"
+                    >
+                      <EditIcon />
+                      Editar Túnel
+                    </button>
+                  )}
                 </div>
-                {activeTunnel.id && (
-                  <button
-                    onClick={() => { setEditingTunnel(activeTunnel); setIsTunnelModalOpen(true); }}
-                    className="text-xs text-blue-600 hover:text-blue-700 hover:bg-blue-50 px-3 py-2 rounded-lg font-bold border border-blue-200 transition flex items-center gap-1.5 self-start"
-                  >
-                    <EditIcon />
-                    Editar Túnel
-                  </button>
-                )}
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="flex items-center gap-3 px-4 py-3 rounded-xl border border-slate-200">
+                    <span className="p-2 bg-blue-50 text-blue-600 rounded-lg border border-blue-100">
+                      <BuildingIcon />
+                    </span>
+                    <div>
+                      <p className="text-[11px] text-slate-500 uppercase tracking-wider font-bold">Empresas en este túnel</p>
+                      <p className="text-lg font-bold text-slate-800 leading-tight">{tunnelCompanies.length}</p>
+                      <p className="text-[11px] text-slate-400">{serverCompanies.length} en este servidor</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 px-4 py-3 rounded-xl border border-slate-200">
+                    <span className="p-2 bg-indigo-50 text-indigo-600 rounded-lg border border-indigo-100">
+                      <UsersIcon />
+                    </span>
+                    <div>
+                      <p className="text-[11px] text-slate-500 uppercase tracking-wider font-bold">Total Usuarios (Nº PCs)</p>
+                      <p className="text-lg font-bold text-slate-800 leading-tight">{tunnelPcs}</p>
+                      <p className="text-[11px] text-slate-400">{serverPcs} en este servidor</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 px-4 py-3 rounded-xl border border-slate-200">
+                    <span className="p-2 bg-green-50 text-green-600 rounded-lg border border-green-100">
+                      <CheckCircleIcon />
+                    </span>
+                    <div>
+                      <p className="text-[11px] text-slate-500 uppercase tracking-wider font-bold">Empresas Activas</p>
+                      <p className="text-lg font-bold text-slate-800 leading-tight">{tunnelActive}</p>
+                      <p className="text-[11px] text-slate-400">en este túnel</p>
+                    </div>
+                  </div>
               </div>
-            )}
-          </div>
-        )}
-
-        {/* Totales del túnel activo */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex items-center gap-4">
-            <span className="p-3 bg-blue-50 text-blue-600 rounded-xl border border-blue-100">
-              <BuildingIcon />
-            </span>
-            <div>
-              <p className="text-xs text-slate-500 uppercase tracking-wider font-bold">Empresas en este túnel</p>
-              <p className="text-2xl font-bold text-slate-800 leading-tight">{tunnelCompanies.length}</p>
-              <p className="text-[11px] text-slate-400">{serverCompanies.length} en este servidor</p>
             </div>
-          </div>
-
-          <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex items-center gap-4">
-            <span className="p-3 bg-indigo-50 text-indigo-600 rounded-xl border border-indigo-100">
-              <UsersIcon />
-            </span>
-            <div>
-              <p className="text-xs text-slate-500 uppercase tracking-wider font-bold">Total Usuarios (Nº PCs)</p>
-              <p className="text-2xl font-bold text-slate-800 leading-tight">{tunnelPcs}</p>
-              <p className="text-[11px] text-slate-400">{serverPcs} en este servidor</p>
-            </div>
-          </div>
-
-          <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex items-center gap-4">
-            <span className="p-3 bg-green-50 text-green-600 rounded-xl border border-green-100">
-              <CheckCircleIcon />
-            </span>
-            <div>
-              <p className="text-xs text-slate-500 uppercase tracking-wider font-bold">Empresas Activas</p>
-              <p className="text-2xl font-bold text-slate-800 leading-tight">{tunnelActive}</p>
-              <p className="text-[11px] text-slate-400">en este túnel</p>
-            </div>
-          </div>
+          )}
         </div>
 
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
@@ -1452,120 +1457,62 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
               </button>
             </div>
 
-            {/* Tarjeta de Aprovisionamiento Silencioso (1 Clic) */}
-            {!isRadminTunnel && newPeerResult.peer.provisionToken && (
-              <div className="mt-4 p-4 bg-white/95 rounded-xl border border-blue-200 shadow-sm space-y-3">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-                  <div>
-                    <span className="text-xs font-bold uppercase tracking-wider text-blue-900 flex items-center gap-1.5">
-                      ⚡ Instalación Silenciosa en PC del Cliente (Recomendado)
-                    </span>
-                    <span className="text-xs text-slate-500 block mt-0.5">
-                      Instala WireGuard oficial (.msi), importa el túnel y levanta el servicio de Windows sin abrir la interfaz gráfica.
-                    </span>
+            {!isRadminTunnel && (() => {
+              const current = selectedCompany.peers?.find(p => p.id === newPeerResult.peer.id) || newPeerResult.peer;
+              const dlName = selectedTunnel
+                ? buildConfigFileName(selectedTunnel, selectedCompany.companyNumber, newPeerResult.peer.pcNumber)
+                : 'cliente.conf';
+
+              return (
+                <div key={current.id} className="mt-4 space-y-3">
+                  {selectedTunnel?.autoSyncServer && <div>{renderSyncBadge(current.syncStatus, current.syncError)}</div>}
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={() => downloadClientConfigFile(newPeerResult.clientConfig, selectedCompany.companyNumber, newPeerResult.peer.pcNumber)}
+                      className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-sm font-bold transition shadow-sm"
+                    >
+                      <DownloadIcon /> Descargar túnel ({dlName})
+                    </button>
+                    <button
+                      onClick={() => copyToClipboard(newPeerResult.clientConfig, 'client_new')}
+                      className="flex items-center gap-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-4 py-2.5 rounded-xl text-sm font-bold transition"
+                    >
+                      <CopyIcon /> {copiedKey === 'client_new' ? '¡Copiado!' : 'Copiar'}
+                    </button>
                   </div>
-                  <div className="flex items-center gap-2 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-200">
-                    <span className="text-xs text-slate-500 font-medium">Token:</span>
-                    <span className="font-mono font-bold text-blue-700 text-sm tracking-wide">{newPeerResult.peer.provisionToken}</span>
-                  </div>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    onClick={() => copyToClipboard(vpnService.generatePowerShellInstallCommand(newPeerResult.peer.provisionToken!), 'ps1_new')}
-                    className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition shadow-sm"
-                    title="Copia el comando para pegar en PowerShell como Administrador en la PC del cliente"
-                  >
-                    <CopyIcon />
-                    {copiedKey === 'ps1_new' ? '¡Comando Copiado!' : '⚡ Copiar Comando PowerShell (1 Clic)'}
-                  </button>
+                  <details>
+                    <summary className="cursor-pointer text-xs font-bold text-blue-700">Ver contenido del túnel</summary>
+                    <div className="mt-2 bg-slate-900 rounded-xl p-3.5 overflow-x-auto">
+                      <pre className="text-xs text-blue-300 font-mono leading-relaxed"><code>{newPeerResult.clientConfig}</code></pre>
+                    </div>
+                  </details>
 
-                  <button
-                    onClick={() => downloadBatchInstaller(newPeerResult.peer.provisionToken!, newPeerResult.peer.deviceName)}
-                    className="flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-3.5 py-2 rounded-xl text-xs font-bold transition shadow-sm"
-                    title="Descarga el instalador .bat preconfigurado para ejecutar con doble clic"
-                  >
-                    <DownloadIcon />
-                    Descargar Instalador (.bat)
-                  </button>
-
-                  {selectedTunnel?.autoSyncServer && (
-                    <span className="text-[11px] text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200 font-medium flex items-center gap-1">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                      Sincronización en caliente activa: El Windows Server lo inyectará en segundos con wg.exe.
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className={`grid md:grid-cols-2 gap-6 mt-4 ${isRadminTunnel ? 'hidden' : ''}`}>
-              {/* Bloque Servidor (Copiar y Pegar en wg0.conf) */}
-              <div className="space-y-2 bg-white/70 p-4 rounded-xl border border-blue-200">
-                <div className="flex justify-between items-center">
-                  <div>
-                    <span className="text-xs uppercase tracking-wider text-slate-700 font-bold block">
-                      1. Configuración Servidor WireGuard
-                    </span>
-                    <span className="text-[11px] text-slate-500">Copia y pega este bloque en el servidor</span>
-                  </div>
-                  <button
-                    onClick={() => copyToClipboard(newPeerResult.serverConfig, 'server_new')}
-                    className="text-xs font-bold text-blue-700 hover:text-blue-800 flex items-center gap-1.5 bg-blue-100/80 hover:bg-blue-200/80 px-2.5 py-1.5 rounded-lg border border-blue-300 transition shadow-xs"
-                  >
-                    <CopyIcon /> {copiedKey === 'server_new' ? '¡Copiado!' : 'Copiar Servidor'}
-                  </button>
-                </div>
-                <div className="bg-slate-900 rounded-xl p-3.5 overflow-x-auto shadow-inner">
-                  <pre className="text-xs text-green-400 font-mono leading-relaxed">
-                    <code>{newPeerResult.serverConfig}</code>
-                  </pre>
-                </div>
-              </div>
-
-              {/* Bloque Cliente (.conf para PC/Laptop/Móvil) */}
-              <div className="space-y-2 bg-white/70 p-4 rounded-xl border border-blue-200">
-                {(() => {
-                  const dlName = selectedTunnel
-                    ? buildConfigFileName(selectedTunnel, selectedCompany.companyNumber, newPeerResult.peer.pcNumber)
-                    : 'cliente.conf';
-
-                  return (
-                    <>
-                      <div className="flex justify-between items-center">
-                        <div>
-                          <span className="text-xs uppercase tracking-wider text-slate-700 font-bold block">
-                            2. Configuración Cliente WireGuard
-                          </span>
-                          <span className="text-[11px] text-slate-500 font-mono">Archivo: <strong>{dlName}</strong></span>
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            onClick={() => copyToClipboard(newPeerResult.clientConfig, 'client_new')}
-                            className="text-xs font-bold text-slate-700 hover:text-slate-900 flex items-center gap-1 bg-white hover:bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-300 transition shadow-xs"
-                            title="Copiar texto de configuración"
-                          >
-                            <CopyIcon /> {copiedKey === 'client_new' ? '¡Copiado!' : 'Copiar'}
-                          </button>
-                          <button
-                            onClick={() => downloadClientConfigFile(newPeerResult.clientConfig, selectedCompany.companyNumber, newPeerResult.peer.pcNumber)}
-                            className="text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition shadow-xs"
-                            title={`Descargar archivo ${dlName}`}
-                          >
-                            <DownloadIcon /> Descargar {dlName}
-                          </button>
-                        </div>
+                  <details className="pt-3 border-t border-blue-200" open={current.syncStatus === 'error' || undefined}>
+                    <summary className="cursor-pointer text-xs font-medium text-slate-500">
+                      Configuración manual del servidor
+                    </summary>
+                    <div className="mt-2 space-y-2">
+                      <div className="flex justify-between items-center gap-2">
+                        <span className="text-[11px] text-slate-500">
+                          Solo si el equipo no se registra automáticamente: pega este bloque en el servidor WireGuard.
+                        </span>
+                        <button
+                          onClick={() => copyToClipboard(newPeerResult.serverConfig, 'server_new')}
+                          className="text-xs font-bold text-slate-700 flex items-center gap-1.5 bg-white hover:bg-slate-100 px-2.5 py-1.5 rounded-lg border border-slate-300 transition"
+                        >
+                          <CopyIcon /> {copiedKey === 'server_new' ? '¡Copiado!' : 'Copiar'}
+                        </button>
                       </div>
-                      <div className="bg-slate-900 rounded-xl p-3.5 overflow-x-auto shadow-inner">
-                        <pre className="text-xs text-blue-300 font-mono leading-relaxed">
-                          <code>{newPeerResult.clientConfig}</code>
-                        </pre>
+                      <div className="bg-slate-900 rounded-xl p-3.5 overflow-x-auto">
+                        <pre className="text-xs text-green-400 font-mono leading-relaxed"><code>{newPeerResult.serverConfig}</code></pre>
                       </div>
-                    </>
-                  );
-                })()}
-              </div>
-            </div>
+                    </div>
+                  </details>
+                </div>
+              );
+            })()}
           </div>
         )}
 
@@ -1579,7 +1526,9 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                     <h3 className="text-xl font-bold text-slate-800">
                       {isRadminTunnel ? 'Ficha del Equipo' : 'Configuración WireGuard'}: {selectedPeerForConfig.deviceName}
                     </h3>
-                    {renderStatusBadge(selectedPeerForConfig.status)}
+                    {isRadminTunnel
+                      ? renderStatusBadge(selectedPeerForConfig.status)
+                      : renderSyncBadge(selectedPeerForConfig.syncStatus, selectedPeerForConfig.syncError)}
                   </div>
                   <p className="text-xs text-slate-500 mt-1">
                     Usuario: <strong className="text-slate-700">{selectedPeerForConfig.userName}</strong> • 
@@ -1649,60 +1598,6 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
 
                   return (
                     <div className="space-y-6">
-                      {/* Tarjeta de Aprovisionamiento Silencioso (1 Clic) */}
-                      {selectedPeerForConfig.provisionToken && (
-                        <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl shadow-xs space-y-3">
-                          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
-                            <div>
-                              <span className="text-xs font-bold uppercase tracking-wider text-blue-900 flex items-center gap-1.5">
-                                ⚡ Instalación Silenciosa en PC del Cliente
-                              </span>
-                              <span className="text-xs text-slate-500 block mt-0.5">
-                                Configura e inicia WireGuard como servicio sin abrir la interfaz gráfica.
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-blue-200 shadow-xs">
-                              <span className="text-xs text-slate-500 font-medium">Token:</span>
-                              <span className="font-mono font-bold text-blue-700 text-sm tracking-wide">{selectedPeerForConfig.provisionToken}</span>
-                              {selectedPeerForConfig.provisionedAt && (
-                                <span className="text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded font-bold border border-emerald-200">
-                                  ✓ Canjeado ({selectedPeerForConfig.provisionedAt})
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 pt-1">
-                            <button
-                              onClick={() => copyToClipboard(vpnService.generatePowerShellInstallCommand(selectedPeerForConfig.provisionToken!), 'ps1_modal')}
-                              className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold transition shadow-sm"
-                              title="Copia el comando de 1 línea para pegar en PowerShell como Administrador"
-                            >
-                              <CopyIcon />
-                              {copiedKey === 'ps1_modal' ? '¡Comando Copiado!' : '⚡ Copiar Comando PowerShell (1 Clic)'}
-                            </button>
-
-                            <button
-                              onClick={() => downloadBatchInstaller(selectedPeerForConfig.provisionToken!, selectedPeerForConfig.deviceName)}
-                              className="flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 px-3.5 py-2 rounded-xl text-xs font-bold transition shadow-sm"
-                              title="Descarga el instalador .bat preconfigurado para ejecutar con doble clic"
-                            >
-                              <DownloadIcon />
-                              Descargar Instalador (.bat)
-                            </button>
-
-                            <button
-                              onClick={() => handleRegenerateToken(selectedPeerForConfig)}
-                              disabled={actionLoading}
-                              className="flex items-center gap-1.5 text-xs text-blue-700 hover:text-blue-900 bg-blue-100 hover:bg-blue-200 px-3 py-2 rounded-xl font-bold transition"
-                              title="Genera un nuevo token para este equipo (útil para reinstalar o reubicar la PC)"
-                            >
-                              🔄 Regenerar Token
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
                       <div className="grid md:grid-cols-2 gap-6">
                         {/* 1. Configuración Cliente */}
                         <div className="space-y-2 bg-slate-50 p-4 rounded-xl border border-slate-200">
@@ -1797,6 +1692,16 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                   : 'Haz clic sobre cualquier equipo para ver o descargar su configuración completa.'}
               </p>
             </div>
+            {selectedTunnel?.autoSyncServer && !isRadminTunnel && (
+              <button
+                onClick={() => handleSync({ tunnelId: selectedTunnel.id })}
+                disabled={actionLoading}
+                className="sm:ml-auto px-4 py-2.5 rounded-xl font-bold text-sm border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition disabled:opacity-50"
+                title="Repone en el servidor los equipos de este túnel que falten"
+              >
+                Sincronizar
+              </button>
+            )}
             <button
               onClick={() => setIsNewPeerModalOpen(true)}
               className="flex items-center gap-2 bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-xl font-bold transition shadow-sm text-sm"
@@ -1816,7 +1721,6 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                   <th className="px-6 py-4">Equipo</th>
                   <th className="px-6 py-4">Usuario</th>
                   <th className="px-6 py-4">{isRadminTunnel ? 'Notas' : 'Clave Pública (WireGuard)'}</th>
-                  {!isRadminTunnel && <th className="px-6 py-4">Sincronización</th>}
                   <th className="px-6 py-4">Fecha</th>
                   <th className="px-6 py-4">Estado</th>
                   <th className="px-6 py-4 text-center">Acciones</th>
@@ -1848,25 +1752,23 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                         </span>
                       )}
                     </td>
-                    {!isRadminTunnel && (
-                      <td className="px-6 py-4">
+                    <td className="px-6 py-4 text-slate-500 text-xs">{peer.createdAt}</td>
+                    <td className="px-6 py-4">
+                      {isRadminTunnel ? renderStatusBadge(peer.status) : (
                         <div className="flex flex-col gap-1 items-start">
                           {renderSyncBadge(peer.syncStatus, peer.syncError)}
-                          {peer.provisionToken && (
-                            <span className="font-mono text-[10px] text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200" title={`Token de Activación: ${peer.provisionToken}`}>
-                              {peer.provisionToken}
-                            </span>
-                          )}
-                          {peer.provisionedAt && (
-                            <span className="text-[10px] text-emerald-600 font-bold" title={`Instalado el ${peer.provisionedAt}`}>
-                              ✓ PC Conectada
-                            </span>
+                          {selectedTunnel?.autoSyncServer && ['pending', 'error', 'pending_remove'].includes(peer.syncStatus || '') && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); handleSync({ peerId: peer.id }); }}
+                              disabled={actionLoading}
+                              className="text-[11px] font-bold text-blue-600 hover:underline disabled:opacity-50"
+                            >
+                              Reintentar
+                            </button>
                           )}
                         </div>
-                      </td>
-                    )}
-                    <td className="px-6 py-4 text-slate-500 text-xs">{peer.createdAt}</td>
-                    <td className="px-6 py-4">{renderStatusBadge(peer.status)}</td>
+                      )}
+                    </td>
                     <td className="px-6 py-4 text-center">
                       <div className="flex items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                         <button
@@ -1959,7 +1861,11 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                   />
                 </div>
 
-                <div>
+                <details>
+                  <summary className="cursor-pointer text-xs font-medium text-slate-400 hover:text-slate-600">
+                    Opciones avanzadas
+                  </summary>
+                  <div className="mt-2">
                   <label className="block text-sm font-bold text-slate-700 mb-1">
                     {isRadminTunnel ? 'Número de Equipo' : 'Número de PC (Y)'}
                   </label>
@@ -1967,17 +1873,11 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                     name="manualPcNumber"
                     type="number"
                     min="1"
-                    placeholder={
-                      isRadminTunnel
-                        ? `Sugerido automático: ${nextSuggestedPc}`
-                        : `Sugerido automático: ${nextSuggestedPc} (${selectedTunnel?.addressPrefix}.${selectedCompany.companyNumber}.${nextSuggestedPc})`
-                    }
+                    placeholder={`Automático: ${nextSuggestedPc}`}
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-mono"
                   />
-                  <p className="text-xs text-slate-500 mt-1">
-                    Déjalo vacío para auto-asignar {nextSuggestedPc}. O ingresa un número si este dispositivo ya tiene una IP fija en producción.
-                  </p>
-                </div>
+                  </div>
+                </details>
 
                 {isRadminTunnel && (
                   <div>
@@ -2007,7 +1907,7 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                   >
                     {actionLoading
                       ? 'Guardando...'
-                      : isRadminTunnel ? 'Registrar Equipo' : 'Generar Túnel y Accesos'}
+                      : isRadminTunnel ? 'Registrar' : 'Generar túnel'}
                   </button>
                 </div>
               </form>

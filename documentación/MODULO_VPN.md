@@ -275,13 +275,21 @@ Sobre el alcance del acceso: el valor de `AllowedIPs` del cliente se define por 
 
 A partir de octubre de 2026 (`sql/add_vpn_automation.sql`), los túneles con `auto_sync_server = true` soportan sincronización automática con el servidor WireGuard y despliegue silencioso en equipos Windows mediante dos endpoints serverless en `api/`:
 
-### Agente de sincronización (`api/vpn-agent.ts`)
+### Alta de peers en el servidor (`vpn-api/` y `api/vpn-peers.ts`)
 
-El servidor Windows consulta periódicamente este endpoint autenticándose con la cabecera `X-Agent-Key` (valor de `vpn_servers.agent_key`):
+La intranet avisa al servidor. En cada servidor corre la API de `vpn-api/` (ver su README), publicada con Cloudflare Tunnel. El navegador llama a `api/vpn-peers.ts` con la sesión del usuario, y este llama a la API del servidor:
 
-- `GET /api/vpn-agent?action=ping` — Verificación de disponibilidad del servicio.
-- `GET /api/vpn-agent?action=pending` — Invoca el RPC `agent_get_pending_peers` y devuelve los peers con estado `pending` o `pending_remove` correspondientes a ese servidor.
-- `POST /api/vpn-agent?action=ack` — Tras aplicar el cambio con `wg.exe set`, el agente reporta `{ peer_id, success, error }` al RPC `agent_ack_peer_sync` para actualizar `sync_status`, `synced_at` y `sync_error`.
+- **Crear o eliminar** un equipo se aplica en el momento.
+- **Reintentar** aparece en los equipos pendientes o con error.
+- **Sincronizar** repone los equipos del túnel que falten en el servidor, por ejemplo tras reiniciar WireGuard. No elimina los que solo existan en el servidor.
+
+En Vercel se necesita la variable `VPN_API_SERVERS`, un JSON indexado por el nombre del servidor en la intranet:
+
+```
+{"Servidor 38":{"url":"https://subdominio.tudominio.com","key":"clave_de_la_api"}}
+```
+
+El túnel debe tener activada la sincronización automática. El endpoint `api/vpn-agent.ts`, del diseño anterior basado en un agente que consultaba la intranet, ya no se usa.
 
 ### Aprovisionamiento automático de clientes (`api/vpn-provision.ts`)
 

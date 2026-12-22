@@ -1,0 +1,10 @@
+{
+  "name": "vpn-api",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --env-file=.env.local server.ts",
+    "test": "node --test app.test.ts"
+  }
+}

@@ -873,6 +873,26 @@ export const vpnService = {
   },
 
   /**
+   * Pide al backend que aplique los cambios en el servidor VPN (ver api/vpn-peers.ts).
+   */
+  applyOnServer: async (
+    body: { action: 'apply'; peerId: string } | { action: 'apply'; tunnelId: string } | { action: 'detach'; companyId: string }
+  ): Promise<{ total: number; failed: number; error?: string }> => {
+    const { data } = await supabase.auth.getSession();
+    const response = await fetch('/api/vpn-peers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token}` },
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload?.results) {
+      throw new Error(payload?.error || `No se pudo contactar el backend (HTTP ${response.status}).`);
+    }
+    const failed = payload.results.filter((r: any) => !r.ok);
+    return { total: payload.results.length, failed: failed.length, error: failed[0]?.error };
+  },
+
+  /**
    * Elimina un equipo (peer).
    * Si el túnel tiene auto_sync_server = true, request_delete_vpn_peer lo marca
    * como 'pending_remove' para que el agente en el Windows Server lo retire en vivo
@@ -964,6 +984,18 @@ pause
    */
   deleteCompany: async (companyId: string): Promise<void> => {
     try {
+      // Primero se quitan sus equipos del servidor; si alguno falla no se borra nada.
+      const { data: peers } = await (supabase as any)
+        .from('vpn_peers')
+        .select('id, vpn_companies!inner(vpn_tunnels!inner(auto_sync_server))')
+        .eq('company_id', companyId)
+        .eq('vpn_companies.vpn_tunnels.auto_sync_server', true)
+        .limit(1);
+      if (peers?.length) {
+        const result = await vpnService.applyOnServer({ action: 'detach', companyId });
+        if (result.failed) throw new Error(`No se pudo quitar del servidor: ${result.error}`);
+      }
+
       const { error } = await (supabase as any)
         .from('vpn_companies')
         .delete()
