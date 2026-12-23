@@ -1458,11 +1458,20 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                       </span>
                     </>
                   )}
-                  <span className="text-xs bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded border border-emerald-200">
-                    {isRadminTunnel
-                      ? '✓ Ficha guardada. Puedes consultarla haciendo clic sobre el equipo en la tabla.'
-                      : '✓ La configuración quedó guardada. Puedes volver a consultarla o descargar el .conf en cualquier momento haciendo clic sobre el equipo en la tabla.'}
-                  </span>
+                  {isRadminTunnel ? (
+                    <span className="text-xs bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded border border-emerald-200">
+                      ✓ Ficha guardada. Puedes consultarla haciendo clic sobre el equipo en la tabla.
+                    </span>
+                  ) : (() => {
+                    const saved = selectedCompany.peers?.find(p => p.id === newPeerResult.peer.id);
+                    const status = selectedTunnel?.autoSyncServer ? saved?.syncStatus || 'pending' : 'manual';
+                    return (
+                      <>
+                        {renderSyncBadge(status, saved?.syncError)}
+                        {status === 'error' && <span className="text-xs text-rose-700">{saved?.syncError}</span>}
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
               <button
@@ -1482,8 +1491,6 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
 
               return (
                 <div key={current.id} className="mt-4 space-y-3">
-                  {selectedTunnel?.autoSyncServer && <div>{renderSyncBadge(current.syncStatus, current.syncError)}</div>}
-
                   <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => downloadClientConfigFile(newPeerResult.clientConfig, selectedCompany.companyNumber, newPeerResult.peer.pcNumber)}
@@ -1506,14 +1513,17 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                     </div>
                   </details>
 
-                  <details className="pt-3 border-t border-blue-200" open={current.syncStatus === 'error' || undefined}>
+                  <details
+                    className="pt-3 border-t border-blue-200"
+                    open={!selectedTunnel?.autoSyncServer || selectedCompany.peers?.find(p => p.id === current.id)?.syncStatus === 'manual' || undefined}
+                  >
                     <summary className="cursor-pointer text-xs font-medium text-slate-500">
                       Configuración manual del servidor
                     </summary>
                     <div className="mt-2 space-y-2">
                       <div className="flex justify-between items-center gap-2">
                         <span className="text-[11px] text-slate-500">
-                          Solo si el equipo no se registra automáticamente: pega este bloque en el servidor WireGuard.
+                          Para registrar el equipo a mano, pega este bloque en el servidor WireGuard.
                         </span>
                         <button
                           onClick={() => copyToClipboard(newPeerResult.serverConfig, 'server_new')}
