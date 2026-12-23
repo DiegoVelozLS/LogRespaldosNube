@@ -196,10 +196,7 @@ const AnnouncementFeedCard: React.FC<AnnouncementFeedCardProps> = ({
             className="w-full max-h-72 object-cover block transition-transform duration-300 group-hover:scale-[1.01]"
           />
           <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
-            <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-blue-600 text-white shadow-xs">
-              Anuncio
-            </span>
-            <span className={`px-2.5 py-0.5 text-[11px] font-semibold rounded-full border backdrop-blur-xs ${categoryColorClass}`}>
+            <span className={`px-2.5 py-0.5 text-[11px] font-semibold rounded-full border backdrop-blur-xs shadow-xs ${categoryColorClass}`}>
               {item.categoryLabel}
             </span>
             {item.isPinned && (
@@ -222,13 +219,10 @@ const AnnouncementFeedCard: React.FC<AnnouncementFeedCardProps> = ({
               ? 'bg-red-50/80 border-red-100'
               : item.isPinned
                 ? 'bg-blue-50/70 border-blue-100'
-                : 'bg-slate-50/80 border-slate-100'
+                : 'bg-blue-50/40 border-slate-100'
           }`}
         >
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-blue-600 text-white">
-              Anuncio
-            </span>
             <span className={`px-2.5 py-0.5 text-[11px] font-semibold rounded-full border ${categoryColorClass}`}>
               {item.categoryLabel}
             </span>
@@ -656,24 +650,19 @@ const Home: React.FC<HomeProps> = ({ user, onNavigate }) => {
                 return (
                   <article
                     key={item.id}
-                    className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md hover:border-green-200 transition"
+                    className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md hover:border-emerald-200 transition"
                   >
-                    {/* Cabecera unificada para documentos */}
-                    <div className="px-5 py-2.5 bg-green-50/70 border-b border-green-100 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-green-600 text-white">
-                          Documento
-                        </span>
-                        <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full border bg-white text-green-700 border-green-200">
-                          {item.categoryLabel}
-                        </span>
-                      </div>
+                    {/* Cabecera unificada para documentos (diferenciada por color verde) */}
+                    <div className="px-5 py-2.5 bg-emerald-50/70 border-b border-emerald-100 flex flex-wrap items-center justify-between gap-2">
+                      <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full border bg-white text-emerald-700 border-emerald-200">
+                        {item.categoryLabel}
+                      </span>
                       <span className="text-xs text-slate-500">{formatDate(item.createdAt)}</span>
                     </div>
 
                     {/* Cuerpo del documento */}
                     <div className="p-5 flex items-start gap-3.5">
-                      <div className="w-11 h-11 rounded-xl bg-green-100 text-green-600 flex items-center justify-center shrink-0">
+                      <div className="w-11 h-11 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
                         <DocumentIcon />
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
@@ -700,7 +689,7 @@ const Home: React.FC<HomeProps> = ({ user, onNavigate }) => {
                             documentId: item.documentId,
                           })
                         }
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-green-700 hover:bg-green-50 font-semibold transition cursor-pointer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 font-semibold transition cursor-pointer"
                       >
                         <span>Abrir en Documentos</span>
                         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
