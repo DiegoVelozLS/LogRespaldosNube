@@ -1,7 +1,11 @@
-import React, { useEffect, useCallback } from 'react';
+import React, { useEffect, useCallback, useRef, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
+import Image from '@tiptap/extension-image';
+import { TextStyle } from '@tiptap/extension-text-style';
+import Color from '@tiptap/extension-color';
+import { uploadAnnouncementImage } from '../utils/announcementImageUpload';
 
 interface RichTextEditorProps {
   content: string;
@@ -9,11 +13,54 @@ interface RichTextEditorProps {
   placeholder?: string;
 }
 
+const TEXT_COLORS = [
+  { label: 'Por defecto', value: '' },
+  { label: 'Azul', value: '#2563eb' },
+  { label: 'Rojo', value: '#dc2626' },
+  { label: 'Verde', value: '#16a34a' },
+  { label: 'Ámbar', value: '#d97706' },
+  { label: 'Morado', value: '#7c3aed' },
+  { label: 'Gris', value: '#475569' },
+];
+
 export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   content,
   onChange,
   placeholder = 'Describe el anuncio detenidamente...'
 }) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [showColorPicker, setShowColorPicker] = useState(false);
+
+  const uploadAndInsertImages = useCallback(
+    async (files: File[], targetEditor: ReturnType<typeof useEditor>) => {
+      if (!targetEditor || files.length === 0) return;
+
+      const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+      if (imageFiles.length === 0) return;
+
+      setUploadError(null);
+      setUploadingImage(true);
+
+      try {
+        for (const file of imageFiles) {
+          const publicUrl = await uploadAnnouncementImage(file, 'inline');
+          targetEditor
+            .chain()
+            .focus()
+            .setImage({ src: publicUrl, alt: file.name || 'Imagen del anuncio' })
+            .run();
+        }
+      } catch (err: any) {
+        setUploadError(err?.message || 'No se pudo subir la imagen.');
+      } finally {
+        setUploadingImage(false);
+      }
+    },
+    []
+  );
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -21,6 +68,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           levels: [2, 3],
         },
       }),
+      TextStyle,
+      Color,
       Link.configure({
         openOnClick: false,
         HTMLAttributes: {
@@ -29,15 +78,49 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           rel: 'noopener noreferrer',
         },
       }),
+      Image.configure({
+        inline: false,
+        allowBase64: false,
+        HTMLAttributes: {
+          class: 'rounded-xl max-w-full h-auto my-3 border border-slate-200',
+        },
+      }),
     ],
     content,
     editorProps: {
       attributes: {
         class: 'rich-text-content px-4 py-3 min-h-[160px] max-h-[340px] overflow-y-auto focus:outline-none text-slate-700 text-sm leading-relaxed bg-white',
+        'data-placeholder': placeholder,
+      },
+      handlePaste: (_view, event) => {
+        const items = Array.from(event.clipboardData?.items || []);
+        const files = items
+          .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+          .map((item) => item.getAsFile())
+          .filter((f): f is File => Boolean(f));
+
+        if (files.length > 0 && editor) {
+          event.preventDefault();
+          void uploadAndInsertImages(files, editor);
+          return true;
+        }
+        return false;
+      },
+      handleDrop: (_view, event) => {
+        const files = Array.from(event.dataTransfer?.files || []).filter((f) =>
+          f.type.startsWith('image/')
+        );
+
+        if (files.length > 0 && editor) {
+          event.preventDefault();
+          void uploadAndInsertImages(files, editor);
+          return true;
+        }
+        return false;
       },
     },
-    onUpdate: ({ editor }) => {
-      onChange(editor.getHTML());
+    onUpdate: ({ editor: currentEditor }) => {
+      onChange(currentEditor.getHTML());
     },
   });
 
@@ -66,6 +149,14 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
   }, [editor]);
 
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length > 0 && editor) {
+      await uploadAndInsertImages(files, editor);
+    }
+  };
+
   if (!editor) {
     return (
       <div className="w-full h-40 bg-slate-50 border border-slate-200 rounded-xl animate-pulse flex items-center justify-center text-xs text-slate-400">
@@ -73,6 +164,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
       </div>
     );
   }
+
+  const activeColor = editor.getAttributes('textStyle').color || '';
 
   return (
     <div className="border border-slate-200 rounded-xl bg-slate-50 overflow-hidden focus-within:ring-2 focus-within:ring-blue-500 focus-within:border-transparent transition shadow-xs">
@@ -133,6 +226,50 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         >
           S
         </button>
+
+        {/* Color de texto */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setShowColorPicker((prev) => !prev)}
+            className={`px-2 py-1 text-xs font-bold rounded hover:bg-white transition flex items-center gap-1 ${
+              showColorPicker || activeColor ? 'bg-white shadow-xs' : ''
+            }`}
+            title="Color de texto"
+          >
+            <span style={{ color: activeColor || '#334155' }}>A</span>
+            <span
+              className="w-2.5 h-2.5 rounded-full border border-slate-300"
+              style={{ backgroundColor: activeColor || '#334155' }}
+            />
+          </button>
+
+          {showColorPicker && (
+            <div className="absolute left-0 top-full mt-1 z-20 bg-white border border-slate-200 rounded-xl shadow-lg p-2 flex items-center gap-1.5">
+              {TEXT_COLORS.map((colorItem) => (
+                <button
+                  key={colorItem.label}
+                  type="button"
+                  onClick={() => {
+                    if (!colorItem.value) {
+                      editor.chain().focus().unsetColor().run();
+                    } else {
+                      editor.chain().focus().setColor(colorItem.value).run();
+                    }
+                    setShowColorPicker(false);
+                  }}
+                  title={colorItem.label}
+                  className={`w-6 h-6 rounded-full border transition hover:scale-110 flex items-center justify-center ${
+                    activeColor === colorItem.value ? 'ring-2 ring-blue-500 ring-offset-1' : 'border-slate-300'
+                  }`}
+                  style={{ backgroundColor: colorItem.value || '#ffffff' }}
+                >
+                  {!colorItem.value && <span className="text-[10px] font-bold text-slate-500">✕</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
         <span className="w-px h-4 bg-slate-300 mx-1" />
 
@@ -204,6 +341,32 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           </svg>
         </button>
 
+        {/* Imagen inline */}
+        <button
+          type="button"
+          disabled={uploadingImage}
+          onClick={() => fileInputRef.current?.click()}
+          className="px-2 py-1 text-xs font-medium rounded hover:bg-white transition flex items-center gap-1 disabled:opacity-50"
+          title="Insertar imagen en el texto (también puedes arrastrar o pegar con Ctrl+V)"
+        >
+          {uploadingImage ? (
+            <span className="w-3.5 h-3.5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+          ) : (
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+          )}
+          <span className="hidden sm:inline">{uploadingImage ? 'Subiendo...' : 'Imagen'}</span>
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          multiple
+          onChange={handleImageFileChange}
+          className="hidden"
+        />
+
         <div className="ml-auto flex items-center gap-1">
           <button
             type="button"
@@ -230,8 +393,25 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         </div>
       </div>
 
+      {uploadError && (
+        <div className="px-3 py-2 bg-red-50 border-b border-red-200 text-xs text-red-700 flex items-center justify-between gap-2">
+          <span>{uploadError}</span>
+          <button
+            type="button"
+            onClick={() => setUploadError(null)}
+            className="text-red-500 hover:text-red-700 font-semibold"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Editor Body */}
       <EditorContent editor={editor} />
+
+      <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-200 text-[11px] text-slate-400 flex items-center justify-between">
+        <span>Tip: puedes pegar capturas con Ctrl+V o arrastrar imágenes al texto.</span>
+      </div>
     </div>
   );
 };

@@ -2,6 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { User, Announcement, AnnouncementCategory, AnnouncementPriority, UserRole, AnnouncementNotification } from '../types';
 import { announcementService } from '../services/announcementService';
 import AnnouncementModal from './AnnouncementModal';
+import { ImageLightboxModal } from './ImageLightboxModal';
+import { sanitizeAnnouncementHtml, getAnnouncementPlainText } from '../utils/htmlSanitizer';
+import { deleteAnnouncementImage } from '../utils/announcementImageUpload';
 
 interface AnnouncementsProps {
   user: User;
@@ -16,6 +19,7 @@ const Announcements: React.FC<AnnouncementsProps> = ({ user, targetId, onClearTa
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingAnnouncement, setEditingAnnouncement] = useState<Announcement | undefined>(undefined);
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; title?: string } | null>(null);
 
   // Todos los roles pueden crear y editar. Solo ADMIN puede eliminar.
   const isAdmin = user.role === UserRole.ADMIN;
@@ -23,13 +27,6 @@ const Announcements: React.FC<AnnouncementsProps> = ({ user, targetId, onClearTa
   const canCreate = true;
   const canEdit = true;
   const canDelete = isAdmin;
-
-  const getPlainTextContent = (value: string) => {
-    if (!value) return '';
-
-    const parser = new DOMParser();
-    return parser.parseFromString(value, 'text/html').body.textContent || value;
-  };
 
   useEffect(() => {
     fetchAnnouncements();
@@ -70,7 +67,7 @@ const Announcements: React.FC<AnnouncementsProps> = ({ user, targetId, onClearTa
     .filter(a => selectedCategory === 'ALL' || a.category === selectedCategory)
     .filter(a =>
       a.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      getPlainTextContent(a.content).toLowerCase().includes(searchTerm.toLowerCase())
+      getAnnouncementPlainText(a.content).toLowerCase().includes(searchTerm.toLowerCase())
     )
     .sort((a, b) => {
       if (a.isPinned && !b.isPinned) return -1;
@@ -80,8 +77,12 @@ const Announcements: React.FC<AnnouncementsProps> = ({ user, targetId, onClearTa
 
   const handleSaveAnnouncement = async (annData: Partial<Announcement>, notification?: AnnouncementNotification) => {
     if (editingAnnouncement) {
+      const previousCoverUrl = editingAnnouncement.coverImageUrl;
       const success = await announcementService.updateAnnouncement(editingAnnouncement.id, annData);
       if (success) {
+        if (previousCoverUrl && previousCoverUrl !== annData.coverImageUrl) {
+          void deleteAnnouncementImage(previousCoverUrl);
+        }
         setIsModalOpen(false);
         setEditingAnnouncement(undefined);
         fetchAnnouncements();
@@ -122,8 +123,12 @@ const Announcements: React.FC<AnnouncementsProps> = ({ user, targetId, onClearTa
 
   const handleDelete = async (id: string) => {
     if (window.confirm('¿Estás seguro de que deseas eliminar este anuncio?')) {
+      const target = announcements.find(a => a.id === id);
       const success = await announcementService.deleteAnnouncement(id);
       if (success) {
+        if (target?.coverImageUrl) {
+          void deleteAnnouncementImage(target.coverImageUrl);
+        }
         fetchAnnouncements();
       } else {
         alert('Error al eliminar el anuncio');
@@ -314,17 +319,44 @@ const Announcements: React.FC<AnnouncementsProps> = ({ user, targetId, onClearTa
                 </div>
               </div>
 
+              {/* Imagen de cabecera (si existe) */}
+              {announcement.coverImageUrl && (
+                <div
+                  onClick={() => setLightboxImage({ src: announcement.coverImageUrl!, title: announcement.title })}
+                  className="relative group cursor-zoom-in border-b border-slate-200 bg-slate-100 overflow-hidden"
+                >
+                  <img
+                    src={announcement.coverImageUrl}
+                    alt={announcement.title}
+                    className="w-full max-h-96 object-cover block transition-transform duration-300 group-hover:scale-[1.01]"
+                  />
+                  <div className="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-xs font-medium opacity-85 group-hover:opacity-100 transition flex items-center gap-1">
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7" />
+                    </svg>
+                    Ampliar
+                  </div>
+                </div>
+              )}
+
               {/* Contenido */}
               <div className="p-6">
                 <h2 className="text-xl font-bold text-slate-800 mb-3">
                   {announcement.title}
                 </h2>
                 <div
-                  className="rich-text-content text-slate-700 leading-relaxed"
+                  onClick={(e) => {
+                    const target = e.target as HTMLElement | null;
+                    if (target && target.tagName === 'IMG') {
+                      const img = target as HTMLImageElement;
+                      if (img.src) {
+                        setLightboxImage({ src: img.src, title: img.alt || announcement.title });
+                      }
+                    }
+                  }}
+                  className="rich-text-content rich-text-content-interactive text-slate-700 leading-relaxed"
                   dangerouslySetInnerHTML={{
-                    __html: /<[a-z][\s\S]*>/i.test(announcement.content || '')
-                      ? (announcement.content || '')
-                      : (announcement.content || '').replace(/\n/g, '<br />')
+                    __html: sanitizeAnnouncementHtml(announcement.content)
                   }}
                 />
               </div>
@@ -383,6 +415,13 @@ const Announcements: React.FC<AnnouncementsProps> = ({ user, targetId, onClearTa
         onSave={handleSaveAnnouncement}
         announcement={editingAnnouncement}
         currentUser={user}
+      />
+
+      <ImageLightboxModal
+        src={lightboxImage?.src || null}
+        title={lightboxImage?.title}
+        alt={lightboxImage?.title}
+        onClose={() => setLightboxImage(null)}
       />
     </div>
   );

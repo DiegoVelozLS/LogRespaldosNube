@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Announcement, AnnouncementCategory, AnnouncementPriority, UserRole, User, AnnouncementNotification } from '../types';
 import { supabaseDataService } from '../services/supabaseDataService';
 import { RichTextEditor } from './RichTextEditor';
+import { hasAnnouncementContent } from '../utils/htmlSanitizer';
+import { uploadAnnouncementImage, deleteAnnouncementImage } from '../utils/announcementImageUpload';
 
 interface AnnouncementModalProps {
     isOpen: boolean;
@@ -20,6 +22,11 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
 }) => {
     const [title, setTitle] = useState('');
     const [content, setContent] = useState('');
+    const [coverImageUrl, setCoverImageUrl] = useState('');
+    const [uploadingCover, setUploadingCover] = useState(false);
+    const [coverError, setCoverError] = useState<string | null>(null);
+    const [isDraggingCover, setIsDraggingCover] = useState(false);
+    const coverInputRef = useRef<HTMLInputElement>(null);
     const [category, setCategory] = useState<AnnouncementCategory>(AnnouncementCategory.GENERAL);
     const [priority, setPriority] = useState<AnnouncementPriority>(AnnouncementPriority.NORMAL);
     const [isPinned, setIsPinned] = useState(false);
@@ -35,16 +42,12 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
 
     const allRoles = Object.values(UserRole);
 
-    const getPlainTextContent = (value: string) => {
-        if (!value) return '';
-        const parser = new DOMParser();
-        return parser.parseFromString(value, 'text/html').body.textContent || value;
-    };
-
     useEffect(() => {
+        setCoverError(null);
         if (announcement) {
             setTitle(announcement.title);
             setContent(announcement.content || '');
+            setCoverImageUrl(announcement.coverImageUrl || '');
             setCategory(announcement.category);
             setPriority(announcement.priority);
             setIsPinned(announcement.isPinned);
@@ -53,6 +56,7 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
         } else {
             setTitle('');
             setContent('');
+            setCoverImageUrl('');
             setCategory(AnnouncementCategory.GENERAL);
             setPriority(AnnouncementPriority.NORMAL);
             setIsPinned(false);
@@ -78,12 +82,45 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
 
     if (!isOpen) return null;
 
+    const handleCoverFile = async (file: File) => {
+        setCoverError(null);
+        setUploadingCover(true);
+        try {
+            const previousTempUrl =
+                coverImageUrl && coverImageUrl !== announcement?.coverImageUrl ? coverImageUrl : null;
+            const publicUrl = await uploadAnnouncementImage(file, 'covers');
+            setCoverImageUrl(publicUrl);
+            if (previousTempUrl) {
+                void deleteAnnouncementImage(previousTempUrl);
+            }
+        } catch (err: any) {
+            setCoverError(err?.message || 'No se pudo subir la imagen de cabecera.');
+        } finally {
+            setUploadingCover(false);
+        }
+    };
+
+    const handleCoverInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) {
+            await handleCoverFile(file);
+        }
+    };
+
+    const handleRemoveCover = () => {
+        if (coverImageUrl && coverImageUrl !== announcement?.coverImageUrl) {
+            void deleteAnnouncementImage(coverImageUrl);
+        }
+        setCoverImageUrl('');
+        setCoverError(null);
+    };
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
 
-        const plainText = getPlainTextContent(content).trim();
-        if (!plainText) {
-            alert('Por favor, ingresa el contenido del anuncio.');
+        if (!hasAnnouncementContent(content, coverImageUrl)) {
+            alert('Por favor, ingresa contenido o agrega una imagen al anuncio.');
             return;
         }
 
@@ -96,6 +133,7 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
         onSave({
             title,
             content,
+            coverImageUrl: coverImageUrl || undefined,
             category,
             priority,
             isPinned,
@@ -176,12 +214,110 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
                         </div>
                     </div>
 
+                    <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                            <label className="text-sm font-semibold text-slate-700">
+                                Imagen de cabecera <span className="text-xs font-normal text-slate-400">(opcional)</span>
+                            </label>
+                            {coverImageUrl && (
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        type="button"
+                                        disabled={uploadingCover}
+                                        onClick={() => coverInputRef.current?.click()}
+                                        className="text-xs font-semibold text-blue-600 hover:text-blue-700 transition"
+                                    >
+                                        Cambiar
+                                    </button>
+                                    <span className="text-slate-300">•</span>
+                                    <button
+                                        type="button"
+                                        disabled={uploadingCover}
+                                        onClick={handleRemoveCover}
+                                        className="text-xs font-semibold text-red-600 hover:text-red-700 transition"
+                                    >
+                                        Quitar
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+
+                        <input
+                            ref={coverInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp,image/gif"
+                            onChange={handleCoverInputChange}
+                            className="hidden"
+                        />
+
+                        {coverImageUrl ? (
+                            <div className="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
+                                <img
+                                    src={coverImageUrl}
+                                    alt="Vista previa de cabecera"
+                                    className="w-full h-44 object-cover block"
+                                />
+                                {uploadingCover && (
+                                    <div className="absolute inset-0 bg-slate-900/50 flex items-center justify-center gap-2 text-white text-xs font-semibold">
+                                        <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                                        Actualizando imagen...
+                                    </div>
+                                )}
+                            </div>
+                        ) : (
+                            <div
+                                onClick={() => !uploadingCover && coverInputRef.current?.click()}
+                                onDragOver={(e) => {
+                                    e.preventDefault();
+                                    setIsDraggingCover(true);
+                                }}
+                                onDragLeave={() => setIsDraggingCover(false)}
+                                onDrop={(e) => {
+                                    e.preventDefault();
+                                    setIsDraggingCover(false);
+                                    const file = e.dataTransfer.files?.[0];
+                                    if (file && file.type.startsWith('image/')) {
+                                        void handleCoverFile(file);
+                                    }
+                                }}
+                                className={`border-2 border-dashed rounded-xl p-4 text-center cursor-pointer transition ${
+                                    isDraggingCover
+                                        ? 'border-blue-500 bg-blue-50/70'
+                                        : 'border-slate-200 bg-slate-50/70 hover:border-blue-400 hover:bg-blue-50/30'
+                                }`}
+                            >
+                                {uploadingCover ? (
+                                    <div className="flex items-center justify-center gap-2 py-2 text-xs font-semibold text-blue-600">
+                                        <span className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin" />
+                                        Optimizando y subiendo imagen...
+                                    </div>
+                                ) : (
+                                    <div className="flex flex-col items-center gap-1 py-1">
+                                        <svg className="w-6 h-6 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                        </svg>
+                                        <p className="text-xs font-medium text-slate-600">
+                                            Haz clic o arrastra una imagen para mostrarla en la cabecera del anuncio
+                                        </p>
+                                        <p className="text-[11px] text-slate-400">
+                                            JPG, PNG, WebP o GIF • Se optimiza automáticamente
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {coverError && (
+                            <p className="text-xs text-red-600 font-medium">{coverError}</p>
+                        )}
+                    </div>
+
                     <div className="space-y-1">
                         <label className="text-sm font-semibold text-slate-700">Contenido</label>
                         <RichTextEditor
                             content={content}
                             onChange={setContent}
-                            placeholder="Describe el anuncio detenidamente con negritas, listas o enlaces..."
+                            placeholder="Describe el anuncio detenidamente con negritas, listas, enlaces o imágenes..."
                         />
                     </div>
 
@@ -317,9 +453,10 @@ const AnnouncementModal: React.FC<AnnouncementModalProps> = ({
                         </button>
                         <button
                             type="submit"
-                            className="flex-1 px-4 py-2.5 bg-blue-600 text-white font-semibold rounded-xl hover:bg-blue-700 shadow-lg shadow-blue-200 transition"
+                            disabled={uploadingCover}
+                            className="flex-1 px-4 py-2.5 bg-blue-600 text-white font-semibold rounded-xl hover:bg-blue-700 shadow-lg shadow-blue-200 transition disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                            {announcement ? 'Guardar Cambios' : 'Publicar Anuncio'}
+                            {uploadingCover ? 'Subiendo imagen...' : announcement ? 'Guardar Cambios' : 'Publicar Anuncio'}
                         </button>
                     </div>
                 </form>

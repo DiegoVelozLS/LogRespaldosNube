@@ -88,9 +88,26 @@ Deno.serve(async (req) => {
     
     // Contenido enriquecido del anuncio para el correo
     const hasHtml = /<[a-z][\s\S]*>/i.test(announcement.content || '');
-    const emailBodyContent = hasHtml
+    const rawEmailBodyContent = hasHtml
       ? (announcement.content || '')
       : (announcement.content || '').replace(/\n/g, '<br />');
+
+    // Asegurar que las imágenes incrustadas respeten el ancho del correo en Gmail/Outlook
+    const emailBodyContent = rawEmailBodyContent.replace(
+      /<img\b([^>]*)>/gi,
+      (_match: string, attrs: string) => {
+        if (/style=/i.test(attrs)) {
+          return `<img${attrs}>`;
+        }
+        return `<img${attrs} style="max-width: 100%; height: auto; border-radius: 8px; display: block; margin: 12px 0;">`;
+      }
+    );
+
+    const coverImageHtml = announcement.cover_image_url
+      ? `<div style="margin: 0 0 20px 0;">
+           <img src="${announcement.cover_image_url}" alt="${announcement.title}" style="width: 100%; max-height: 320px; object-fit: cover; border-radius: 10px; display: block; border: 1px solid #e2e8f0;" />
+         </div>`
+      : '';
 
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1e293b; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
@@ -104,6 +121,7 @@ Deno.serve(async (req) => {
             <h2 style="margin: 0 0 10px 0; font-size: 18px; color: #0f172a;">${announcement.title}</h2>
             <span style="font-size: 12px; font-weight: bold; padding: 4px 8px; border-radius: 4px; background: #dbeafe; color: #1e40af;">${priorityLabel}</span>
           </div>
+          ${coverImageHtml}
           <div style="font-size: 15px; line-height: 1.6; color: #334155; border-top: 1px solid #f1f5f9; padding-top: 20px;">${emailBodyContent}</div>
           <div style="text-align: center; margin-top: 30px;">
             <a href="${INTRANET_URL}" style="background-color: #2563eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">Ver en la Intranet</a>

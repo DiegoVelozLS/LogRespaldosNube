@@ -33,6 +33,7 @@ export interface Announcement {
   id: string;
   title: string;
   content: string;
+  coverImageUrl?: string;
   category: AnnouncementCategory;
   priority: AnnouncementPriority;
   visibleRoles: string[];

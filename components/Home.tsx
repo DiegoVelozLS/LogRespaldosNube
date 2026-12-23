@@ -1,9 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { User, Announcement, AnnouncementCategory, AnnouncementPriority, Employee, Document } from '../types';
 import { announcementService } from '../services/announcementService';
 import { supabaseDataService } from '../services/supabaseDataService';
 import { googleDriveService } from '../services/googleDriveService';
 import { FavoritesPanel } from './FavoritesPanel';
+import { ImageLightboxModal } from './ImageLightboxModal';
+import { sanitizeAnnouncementHtml } from '../utils/htmlSanitizer';
 
 interface HomeProps {
   user: User;
@@ -83,6 +85,248 @@ const BoltIcon = () => (
   </svg>
 );
 
+const COLLAPSED_CONTENT_MAX_HEIGHT = 220;
+
+interface AnnouncementFeedItem {
+  id: string;
+  announcementId: string;
+  type: 'announcement';
+  title: string;
+  contentHtml: string;
+  coverImageUrl?: string;
+  createdAt: string;
+  category: AnnouncementCategory;
+  categoryLabel: string;
+  priority: AnnouncementPriority;
+  owner: string;
+  isPinned: boolean;
+  deadline?: string;
+}
+
+interface DocumentFeedItem {
+  id: string;
+  documentId: string;
+  type: 'document';
+  title: string;
+  description: string;
+  createdAt: string;
+  categoryLabel: string;
+  owner: string;
+  isPinned: false;
+  fileUrl: string;
+  parentFolderId?: string;
+  categoryId: string;
+  categoryName: string;
+}
+
+type FeedItem = AnnouncementFeedItem | DocumentFeedItem;
+
+interface AnnouncementFeedCardProps {
+  item: AnnouncementFeedItem;
+  categoryColorClass: string;
+  priorityDot: React.ReactNode;
+  formattedDate: string;
+  onOpenAnnouncement: (announcementId: string) => void;
+  onOpenImage: (src: string, title?: string) => void;
+}
+
+const AnnouncementFeedCard: React.FC<AnnouncementFeedCardProps> = ({
+  item,
+  categoryColorClass,
+  priorityDot,
+  formattedDate,
+  onOpenAnnouncement,
+  onOpenImage,
+}) => {
+  const [expanded, setExpanded] = useState(false);
+  const [isOverflowing, setIsOverflowing] = useState(false);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+
+    const checkOverflow = () => {
+      setIsOverflowing(el.scrollHeight > COLLAPSED_CONTENT_MAX_HEIGHT + 8);
+    };
+
+    checkOverflow();
+
+    const imgs = Array.from(el.querySelectorAll('img'));
+    imgs.forEach((img) => img.addEventListener('load', checkOverflow));
+
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(checkOverflow) : null;
+    observer?.observe(el);
+
+    return () => {
+      imgs.forEach((img) => img.removeEventListener('load', checkOverflow));
+      observer?.disconnect();
+    };
+  }, [item.contentHtml]);
+
+  const handleRichContentClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target && target.tagName === 'IMG') {
+      const img = target as HTMLImageElement;
+      if (img.src) {
+        onOpenImage(img.src, img.alt || item.title);
+      }
+    }
+  };
+
+  return (
+    <article
+      className={`bg-white rounded-2xl shadow-sm border overflow-hidden hover:shadow-md transition ${
+        item.priority === AnnouncementPriority.URGENT
+          ? 'border-red-200 ring-1 ring-red-100'
+          : item.isPinned
+            ? 'border-blue-200 ring-1 ring-blue-100'
+            : 'border-slate-200'
+      }`}
+    >
+      {/* Cabecera con imagen de portada (si existe) */}
+      {item.coverImageUrl ? (
+        <div
+          onClick={() => onOpenImage(item.coverImageUrl!, item.title)}
+          className="relative group cursor-zoom-in border-b border-slate-200 bg-slate-100 overflow-hidden"
+        >
+          <img
+            src={item.coverImageUrl}
+            alt={item.title}
+            className="w-full max-h-72 object-cover block transition-transform duration-300 group-hover:scale-[1.01]"
+          />
+          <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+            <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-blue-600 text-white shadow-xs">
+              Anuncio
+            </span>
+            <span className={`px-2.5 py-0.5 text-[11px] font-semibold rounded-full border backdrop-blur-xs ${categoryColorClass}`}>
+              {item.categoryLabel}
+            </span>
+            {item.isPinned && (
+              <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-white/95 text-blue-700 border border-blue-200 shadow-xs">
+                📌 Destacado
+              </span>
+            )}
+          </div>
+          <div className="absolute bottom-2.5 right-2.5 px-2.5 py-1 rounded-lg bg-slate-900/70 text-white text-[11px] font-medium opacity-85 group-hover:opacity-100 transition flex items-center gap-1">
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0zM10 7v6m3-3H7" />
+            </svg>
+            Ampliar
+          </div>
+        </div>
+      ) : (
+        <div
+          className={`px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${
+            item.priority === AnnouncementPriority.URGENT
+              ? 'bg-red-50/80 border-red-100'
+              : item.isPinned
+                ? 'bg-blue-50/70 border-blue-100'
+                : 'bg-slate-50/80 border-slate-100'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-blue-600 text-white">
+              Anuncio
+            </span>
+            <span className={`px-2.5 py-0.5 text-[11px] font-semibold rounded-full border ${categoryColorClass}`}>
+              {item.categoryLabel}
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 font-medium">
+              {priorityDot}
+              {item.priority === AnnouncementPriority.URGENT
+                ? 'Urgente'
+                : item.priority === AnnouncementPriority.HIGH
+                  ? 'Prioridad alta'
+                  : item.priority === AnnouncementPriority.LOW
+                    ? 'Prioridad baja'
+                    : 'Normal'}
+            </span>
+            {item.isPinned && (
+              <span className="text-[11px] font-semibold text-blue-700">📌 Destacado</span>
+            )}
+          </div>
+          <span className="text-xs text-slate-500">{formattedDate}</span>
+        </div>
+      )}
+
+      {/* Cuerpo del anuncio */}
+      <div className="p-5 space-y-3">
+        {item.coverImageUrl && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+              {priorityDot}
+              {item.priority === AnnouncementPriority.URGENT
+                ? 'Prioridad urgente'
+                : item.priority === AnnouncementPriority.HIGH
+                  ? 'Prioridad alta'
+                  : item.priority === AnnouncementPriority.LOW
+                    ? 'Prioridad baja'
+                    : 'Prioridad normal'}
+            </span>
+            <span>{formattedDate}</span>
+          </div>
+        )}
+
+        <h3 className="text-lg font-bold text-slate-800 leading-snug">
+          {item.title}
+        </h3>
+
+        {item.contentHtml && (
+          <div
+            ref={contentRef}
+            onClick={handleRichContentClick}
+            className={`rich-text-content rich-text-content-interactive text-sm text-slate-700 leading-relaxed overflow-hidden transition-all duration-300 ${
+              !expanded && isOverflowing ? 'announcement-fade-mask' : ''
+            }`}
+            style={!expanded && isOverflowing ? { maxHeight: `${COLLAPSED_CONTENT_MAX_HEIGHT}px` } : undefined}
+            dangerouslySetInnerHTML={{ __html: item.contentHtml }}
+          />
+        )}
+      </div>
+
+      {/* Pie de tarjeta */}
+      <div className="px-5 py-3 bg-slate-50/80 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-slate-500">
+          <span>
+            Por <strong className="text-slate-700 font-semibold">{item.owner}</strong>
+          </span>
+          {item.deadline && (
+            <>
+              <span>•</span>
+              <span className="text-indigo-600 font-medium">
+                Vigente hasta {new Date(item.deadline).toLocaleDateString('es-ES', { day: 'numeric', month: 'short' })}
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          {isOverflowing && (
+            <button
+              type="button"
+              onClick={() => setExpanded((prev) => !prev)}
+              className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 font-semibold hover:bg-slate-100 transition cursor-pointer"
+            >
+              {expanded ? 'Contraer ↑' : 'Ver más ↓'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => onOpenAnnouncement(item.announcementId)}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-blue-600 hover:bg-blue-50 font-semibold transition cursor-pointer"
+          >
+            <span>Abrir en Anuncios</span>
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+};
+
 const Home: React.FC<HomeProps> = ({ user, onNavigate }) => {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -90,14 +334,7 @@ const Home: React.FC<HomeProps> = ({ user, onNavigate }) => {
   const [docCount, setDocCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [loadingDocuments, setLoadingDocuments] = useState(false);
-
-  const getPlainTextContent = (value: string) => {
-    if (!value) return '';
-
-    const parser = new DOMParser();
-    const text = parser.parseFromString(value, 'text/html').body.textContent || value;
-    return text.replace(/\s+/g, ' ').trim();
-  };
+  const [lightboxImage, setLightboxImage] = useState<{ src: string; title?: string } | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -206,13 +443,14 @@ const Home: React.FC<HomeProps> = ({ user, onNavigate }) => {
   const totalEmployees = employees.length;
   const totalDocuments = docCount;
   const pinnedAnnouncements = visibleAnnouncements.filter(a => a.isPinned).length;
-  const documentFeed = recentDocuments
+  const documentFeed: DocumentFeedItem[] = recentDocuments
     .slice(0, 4)
     .map((document) => ({
       id: `document-${document.id}`,
+      documentId: document.id,
       type: 'document' as const,
       title: document.name,
-      description: document.description || `Nuevo documento en ${document.category}`,
+      description: document.description || `Nuevo documento disponible en la carpeta ${document.category}.`,
       createdAt: document.createdAt,
       categoryLabel: document.category,
       owner: 'Documentación',
@@ -223,24 +461,32 @@ const Home: React.FC<HomeProps> = ({ user, onNavigate }) => {
       categoryName: document.category,
     }));
 
-  const activityFeed = Array.from(
-    new Map(
-      [
-        ...visibleAnnouncements.map((announcement) => ({
-          id: `announcement-${announcement.id}`,
-          type: 'announcement' as const,
-          title: announcement.title,
-          description: getPlainTextContent(announcement.content),
-          createdAt: announcement.createdAt,
-          categoryLabel: getCategoryLabel(announcement.category),
-          owner: announcement.createdByName,
-          isPinned: announcement.isPinned,
-        })),
-        ...documentFeed
-      ].map((item) => [item.id, item])
+  const announcementFeed: AnnouncementFeedItem[] = visibleAnnouncements.map((announcement) => ({
+    id: `announcement-${announcement.id}`,
+    announcementId: announcement.id,
+    type: 'announcement' as const,
+    title: announcement.title,
+    contentHtml: sanitizeAnnouncementHtml(announcement.content),
+    coverImageUrl: announcement.coverImageUrl,
+    createdAt: announcement.createdAt,
+    category: announcement.category,
+    categoryLabel: getCategoryLabel(announcement.category),
+    priority: announcement.priority,
+    owner: announcement.createdByName,
+    isPinned: announcement.isPinned,
+    deadline: announcement.deadline,
+  }));
+
+  const activityFeed: FeedItem[] = Array.from(
+    new Map<string, FeedItem>(
+      [...announcementFeed, ...documentFeed].map((item) => [item.id, item])
     ).values()
   )
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .sort((a, b) => {
+      if (a.isPinned && !b.isPinned) return -1;
+      if (!a.isPinned && b.isPinned) return 1;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    })
     .slice(0, 6);
 
   const activityCount = activityFeed.length;
@@ -391,70 +637,78 @@ const Home: React.FC<HomeProps> = ({ user, onNavigate }) => {
               </div>
             ) : (
               activityFeed.map((item) => {
-                const isDocument = item.type === 'document';
+                if (item.type === 'announcement') {
+                  return (
+                    <AnnouncementFeedCard
+                      key={item.id}
+                      item={item}
+                      categoryColorClass={getCategoryColor(item.category)}
+                      priorityDot={getPriorityIndicator(item.priority)}
+                      formattedDate={formatDate(item.createdAt)}
+                      onOpenAnnouncement={(announcementId) =>
+                        onNavigate('announcements', { announcementId })
+                      }
+                      onOpenImage={(src, title) => setLightboxImage({ src, title })}
+                    />
+                  );
+                }
 
-                const content = (
-                  <div className="bg-white rounded-xl p-5 shadow-sm border border-slate-200 hover:shadow-md transition">
-                    <div className="flex items-start gap-3">
-                      <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 ${isDocument ? 'bg-green-100 text-green-600' : 'bg-blue-100 text-blue-600'}`}>
-                        {isDocument ? <DocumentIcon /> : <MegaphoneIcon />}
+                return (
+                  <article
+                    key={item.id}
+                    className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-md hover:border-green-200 transition"
+                  >
+                    {/* Cabecera unificada para documentos */}
+                    <div className="px-5 py-2.5 bg-green-50/70 border-b border-green-100 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full bg-green-600 text-white">
+                          Documento
+                        </span>
+                        <span className="px-2.5 py-0.5 text-[11px] font-semibold rounded-full border bg-white text-green-700 border-green-200">
+                          {item.categoryLabel}
+                        </span>
                       </div>
-                      <div className="flex-1">
-                        <div className="flex flex-wrap items-center gap-2 mb-2">
-                          <span className={`px-2 py-0.5 text-[11px] font-semibold rounded-full border ${isDocument ? 'bg-green-50 text-green-700 border-green-200' : 'bg-blue-50 text-blue-700 border-blue-200'}`}>
-                            {isDocument ? 'Documento' : 'Anuncio'}
-                          </span>
-                          <span className="text-xs text-slate-500">{item.categoryLabel}</span>
-                          {!isDocument && item.isPinned && (
-                            <span className="text-[11px] font-semibold text-blue-600">Destacado</span>
-                          )}
-                        </div>
-                        <h3 className="font-semibold text-slate-800">{item.title}</h3>
-                        <p className="text-sm text-slate-600 mt-1 line-clamp-2">
+                      <span className="text-xs text-slate-500">{formatDate(item.createdAt)}</span>
+                    </div>
+
+                    {/* Cuerpo del documento */}
+                    <div className="p-5 flex items-start gap-3.5">
+                      <div className="w-11 h-11 rounded-xl bg-green-100 text-green-600 flex items-center justify-center shrink-0">
+                        <DocumentIcon />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <h3 className="text-base font-bold text-slate-800 leading-snug break-words">
+                          {item.title}
+                        </h3>
+                        <p className="text-sm text-slate-600 leading-relaxed">
                           {item.description}
                         </p>
-                        {!isDocument && (
-                          <div className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-600 group-hover:text-blue-700">
-                            <span>Leer anuncio completo</span>
-                            <svg className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                            </svg>
-                          </div>
-                        )}
-                        <div className="mt-3 flex items-center gap-4 text-xs text-slate-500">
-                          <span>Por {item.owner}</span>
-                          <span>•</span>
-                          <span>{formatDate(item.createdAt)}</span>
-                        </div>
                       </div>
                     </div>
-                  </div>
-                );
 
-                return isDocument ? (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onNavigate('documents', {
-                      categoryId: item.categoryId || 'root',
-                      categoryName: item.categoryName || item.categoryLabel,
-                      documentId: item.id.replace('document-', ''),
-                    })}
-                    className="block w-full text-left cursor-pointer"
-                  >
-                    {content}
-                  </button>
-                ) : (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onNavigate('announcements', {
-                      announcementId: item.id.replace('announcement-', ''),
-                    })}
-                    className="block w-full text-left cursor-pointer group"
-                  >
-                    {content}
-                  </button>
+                    {/* Pie de tarjeta unificado */}
+                    <div className="px-5 py-3 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-3 text-xs">
+                      <span className="text-slate-500">
+                        Por <strong className="text-slate-700 font-semibold">{item.owner}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onNavigate('documents', {
+                            categoryId: item.categoryId || 'root',
+                            categoryName: item.categoryName || item.categoryLabel,
+                            documentId: item.documentId,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-green-700 hover:bg-green-50 font-semibold transition cursor-pointer"
+                      >
+                        <span>Abrir en Documentos</span>
+                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                        </svg>
+                      </button>
+                    </div>
+                  </article>
                 );
               })
             )}
@@ -579,6 +833,14 @@ const Home: React.FC<HomeProps> = ({ user, onNavigate }) => {
           </div>
         </div>
       </div>
+
+      {/* Modal Lightbox para ampliar imágenes de anuncios */}
+      <ImageLightboxModal
+        src={lightboxImage?.src || null}
+        title={lightboxImage?.title}
+        alt={lightboxImage?.title}
+        onClose={() => setLightboxImage(null)}
+      />
     </div>
   );
 };

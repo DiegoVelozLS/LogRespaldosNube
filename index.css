@@ -110,6 +110,25 @@ input[type="password"]::-ms-clear {
 .rich-text-content s {
     text-decoration: line-through;
 }
+.rich-text-content img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 0.75rem;
+    margin: 0.75rem 0;
+    border: 1px solid #e2e8f0;
+    display: block;
+}
+.rich-text-content-interactive img {
+    cursor: zoom-in;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.rich-text-content-interactive img:hover {
+    box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.2);
+}
+.announcement-fade-mask {
+    -webkit-mask-image: linear-gradient(to bottom, #000 62%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 62%, transparent 100%);
+}
 
 /* TipTap editor area styling */
 .tiptap {

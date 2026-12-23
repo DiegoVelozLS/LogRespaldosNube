@@ -18,6 +18,7 @@ export const announcementService = {
                 id: ann.id,
                 title: ann.title,
                 content: ann.content,
+                coverImageUrl: ann.cover_image_url || undefined,
                 category: ann.category as AnnouncementCategory,
                 priority: ann.priority as AnnouncementPriority,
                 visibleRoles: ann.visible_roles,
@@ -41,6 +42,7 @@ export const announcementService = {
                 .insert({
                     title: announcement.title,
                     content: announcement.content,
+                    cover_image_url: announcement.coverImageUrl || null,
                     category: announcement.category,
                     priority: announcement.priority,
                     visible_roles: announcement.visibleRoles,
@@ -63,6 +65,7 @@ export const announcementService = {
                     id: ann.id,
                     title: ann.title,
                     content: ann.content,
+                    coverImageUrl: ann.cover_image_url || undefined,
                     category: ann.category as AnnouncementCategory,
                     priority: ann.priority as AnnouncementPriority,
                     visibleRoles: ann.visible_roles,
@@ -86,7 +89,8 @@ export const announcementService = {
         try {
             const dbUpdates: any = {};
             if (updates.title) dbUpdates.title = updates.title;
-            if (updates.content) dbUpdates.content = updates.content;
+            if (updates.content !== undefined) dbUpdates.content = updates.content;
+            if ('coverImageUrl' in updates) dbUpdates.cover_image_url = updates.coverImageUrl || null;
             if (updates.category) dbUpdates.category = updates.category;
             if (updates.priority) dbUpdates.priority = updates.priority;
             if (updates.visibleRoles) dbUpdates.visible_roles = updates.visibleRoles;
