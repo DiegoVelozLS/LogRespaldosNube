@@ -241,7 +241,9 @@ Las pestañas superiores son los túneles. Cada una indica cuántas empresas y c
 1. Hacer clic sobre la fila de la empresa para entrar a su detalle.
 2. Pulsar **Crear Nuevo Peer**.
 3. Indicar el nombre del equipo y el usuario asignado. El número de PC se deja vacío salvo que se necesite uno específico.
-4. Al guardar aparece un panel con las dos configuraciones: el bloque del servidor a la izquierda y el archivo del cliente a la derecha, con botones para copiar y para descargar el `.conf`.
+4. Al guardar aparece un panel con los botones **Descargar túnel** y **Copiar**. El contenido del archivo y el bloque del servidor quedan plegados.
+
+El número de PC está dentro de **Opciones avanzadas**. Los datos del túnel y sus totales se ven en el panel plegable **Información del túnel**.
 
 ### Registrar un equipo en Radmin
 
@@ -249,7 +251,9 @@ El flujo es el mismo, pero el formulario reemplaza la generación de claves por 
 
 ### Aplicar el peer en el servidor
 
-Copiar el bloque `[Peer]` y pegarlo en el archivo de configuración del servidor WireGuard que corresponde al túnel. **Pegar el bloque no activa el acceso por sí solo**: hay que recargar la interfaz en el servidor, por ejemplo con `wg addconf`, `wg set` o reiniciando el servicio.
+En los túneles con sincronización automática se hace solo (ver sección 11). En los demás, copiar el bloque `[Peer]` desde **Configuración manual del servidor**, pegarlo en el archivo de configuración de WireGuard y recargar la interfaz.
+
+La columna **Estado** de cada equipo indica si está registrado: **Activo**, **Pendiente**, **Error**, **Por eliminar** o **Manual**. "Activo" no significa que la persona esté conectada en ese momento.
 
 ### Volver a consultar la configuración
 
@@ -289,9 +293,11 @@ En Vercel se necesita la variable `VPN_API_SERVERS`, un JSON indexado por el nom
 {"Servidor 38":{"url":"https://subdominio.tudominio.com","key":"clave_de_la_api"}}
 ```
 
-El túnel debe tener activada la sincronización automática. El endpoint `api/vpn-agent.ts`, del diseño anterior basado en un agente que consultaba la intranet, ya no se usa.
+El túnel debe tener activada la sincronización automática. La instalación paso a paso en un servidor está en [vpn-api/README.md](../vpn-api/README.md). El endpoint `api/vpn-agent.ts`, del diseño anterior basado en un agente que consultaba la intranet, ya no se usa.
 
 ### Aprovisionamiento automático de clientes (`api/vpn-provision.ts`)
+
+> La interfaz no muestra esta opción por ahora: el script de instalación tiene errores pendientes de corregir.
 
 Cada peer dispone de un `provision_token` canjeable mediante el RPC `redeem_vpn_provision_token`. El endpoint acepta `token` y `format`:
 

@@ -922,6 +922,26 @@ export const vpnService = {
     }
   },
 
+  /** El equipo se agrega a mano en el servidor: la sincronización del túnel lo omite. */
+  setPeerManual: async (peerId: string): Promise<void> => {
+    const { error } = await (supabase as any)
+      .from('vpn_peers')
+      .update({ sync_status: 'manual' })
+      .eq('id', peerId);
+    if (error) throw error;
+  },
+
+  /** Borra solo el registro de la intranet, sin tocar el servidor. */
+  deletePeerRecord: async (peerId: string): Promise<void> => {
+    const { data, error } = await (supabase as any)
+      .from('vpn_peers')
+      .delete()
+      .eq('id', peerId)
+      .select('id');
+    if (error) throw error;
+    if (!data?.length) throw new Error('No tienes permiso para eliminar este equipo.');
+  },
+
   /**
    * Regenera el token de activación para un peer existente (permite reinstalar la PC del cliente)
    */

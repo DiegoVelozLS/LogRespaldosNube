@@ -312,6 +312,7 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
     const manualPcStr = formData.get('manualPcNumber') as string;
     const manualPcNumber = manualPcStr ? parseInt(manualPcStr, 10) : undefined;
     const notes = formData.get('notes') as string;
+    const registerOnServer = formData.get('registerOnServer') === 'on';
 
     try {
       setActionLoading(true);
@@ -326,6 +327,11 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
         notes: notes || undefined,
       });
 
+      // Se marca antes de refrescar para que no aparezca como pendiente.
+      if (selectedTunnel.autoSyncServer && !registerOnServer) {
+        await vpnService.setPeerManual(result.peer.id);
+      }
+
       setNewPeerResult(result);
       setIsNewPeerModalOpen(false);
 
@@ -335,7 +341,7 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
         setSelectedCompany(refreshed.company);
       }
 
-      if (selectedTunnel.autoSyncServer) {
+      if (selectedTunnel.autoSyncServer && registerOnServer) {
         const { problem } = await applyOnServer({ peerId: result.peer.id });
         if (problem) alert(`El equipo se creó, pero no quedó activo en el servidor. ${problem}`);
       }
@@ -361,7 +367,18 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
       const res = await vpnService.deletePeer(peer.id);
       if (res?.action === 'pending_remove') {
         const { problem } = await applyOnServer({ peerId: peer.id });
-        if (problem) alert(`El equipo quedó pendiente de eliminar. ${problem}`);
+        // Un equipo manual nunca se registró desde la intranet: se puede borrar sin el servidor.
+        if (problem && peer.syncStatus === 'manual' && window.confirm(
+          `No se pudo quitar del servidor. ${problem}\n\nEste equipo es manual. ¿Eliminarlo solo de la intranet? Si lo agregaste a mano en el servidor, quítalo también allá.`
+        )) {
+          await vpnService.deletePeerRecord(peer.id);
+          if (selectedCompany) {
+            const refreshed = await vpnService.getCompanyWithPeers(selectedCompany.id);
+            if (refreshed) setSelectedCompany(refreshed.company);
+          }
+        } else if (problem) {
+          alert(`El equipo quedó pendiente de eliminar. ${problem}`);
+        }
       } else if (selectedCompany) {
         const refreshed = await vpnService.getCompanyWithPeers(selectedCompany.id);
         if (refreshed) {
@@ -1757,13 +1774,13 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                       {isRadminTunnel ? renderStatusBadge(peer.status) : (
                         <div className="flex flex-col gap-1 items-start">
                           {renderSyncBadge(peer.syncStatus, peer.syncError)}
-                          {selectedTunnel?.autoSyncServer && ['pending', 'error', 'pending_remove'].includes(peer.syncStatus || '') && (
+                          {selectedTunnel?.autoSyncServer && ['pending', 'error', 'pending_remove', 'manual'].includes(peer.syncStatus || '') && (
                             <button
                               onClick={(e) => { e.stopPropagation(); handleSync({ peerId: peer.id }); }}
                               disabled={actionLoading}
                               className="text-[11px] font-bold text-blue-600 hover:underline disabled:opacity-50"
                             >
-                              Reintentar
+                              {peer.syncStatus === 'manual' ? 'Registrar' : 'Reintentar'}
                             </button>
                           )}
                         </div>
@@ -1876,6 +1893,12 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
                     placeholder={`Automático: ${nextSuggestedPc}`}
                     className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm font-mono"
                   />
+                  {selectedTunnel?.autoSyncServer && !isRadminTunnel && (
+                    <label className="flex items-center gap-2 mt-3 text-sm text-slate-700">
+                      <input name="registerOnServer" type="checkbox" defaultChecked />
+                      Registrar directamente en el servidor
+                    </label>
+                  )}
                   </div>
                 </details>
 

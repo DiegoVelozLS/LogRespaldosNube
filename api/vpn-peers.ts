@@ -96,10 +96,15 @@ export default async function handler(req: any, res: any) {
       const removing = action === 'detach' || peer.sync_status === 'pending_remove';
       if (!tunnel.auto_sync_server || !peer.public_key || !peer.ip) continue;
       if (!removing && peer.status !== 'Activo') continue;
+      // Los manuales solo se registran si se pide uno por uno.
+      if (!removing && tunnelId && peer.sync_status === 'manual') continue;
 
       const serverName = tunnel.vpn_servers?.name;
       const server = servers[serverName];
       let failure = '';
+
+      // Un equipo manual en un servidor sin API no debe impedir borrar la empresa.
+      if (action === 'detach' && peer.sync_status === 'manual' && !server?.url) continue;
 
       if (removing && !canRemove) {
         failure = 'Solo un administrador o técnico puede eliminar equipos.';
