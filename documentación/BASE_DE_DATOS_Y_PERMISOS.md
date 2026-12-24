@@ -77,7 +77,7 @@ El sistema maneja tres roles definidos en `types.ts` (`UserRole`) y reflejados e
 
 ## 3. Guía de scripts SQL (`sql/`)
 
-La carpeta `sql/` contiene **48 archivos** acumulados a lo largo de la evolución del proyecto. Para levantar una base de datos nueva se recomienda ejecutar los scripts **estructurales** en el siguiente orden y omitir los parches históricos de la antigua Bóveda SQL.
+La carpeta `sql/` contiene **49 archivos** acumulados a lo largo de la evolución del proyecto. Para levantar una base de datos nueva se recomienda ejecutar los scripts **estructurales** en el siguiente orden y omitir los parches históricos de la antigua Bóveda SQL.
 
 ### Orden recomendado para una instalación limpia
 
@@ -94,6 +94,7 @@ La carpeta `sql/` contiene **48 archivos** acumulados a lo largo de la evolució
    - `sql/create_announcements_table.sql`
    - `sql/add_deadline_to_announcements.sql`
    - `sql/fix_announcement_permissions.sql`
+   - `sql/add_announcement_images.sql` *(columna `cover_image_url` y bucket público `announcement-images` con RLS en Storage)*
    - `sql/create_employees_table.sql`
    - `sql/fix_employees_rls.sql`
    - `sql/fix_employee_delete_policy.sql`

@@ -7,9 +7,10 @@ Agrupa los módulos generales de comunicación interna, documentación corporati
 ## 1. Inicio (`Home.tsx`) y Favoritos
 
 - **Ubicación:** menú lateral *Intranet → Inicio*.
-- Muestra la bandeja principal con **anuncios recientes/fijados** y **documentos recién publicados** desde Google Drive.
+- Muestra un **feed principal unificado** de **anuncios recientes/fijados** y **documentos recién publicados** desde Google Drive, diferenciados visualmente por color (azul/rojo para anuncios y verde esmeralda para documentos) para evitar que el muro quede vacío cuando no hay comunicados activos.
+- **Tarjetas de anuncios enriquecidas:** renderizan HTML real sanitizado con `DOMPurify` (`utils/htmlSanitizer.ts`) —incluyendo negritas, subtítulos, colores, listas, citas, enlaces clickeables e imágenes—, muestran la **imagen de cabecera (portada)** cuando existe, incorporan botón automático **"Ver más / Contraer"** con degradado para anuncios largos y permiten ampliar cualquier imagen con `components/ImageLightboxModal.tsx`.
 - Integra el panel de **Favoritos** (`components/FavoritesPanel.tsx`, `components/FavoriteStar.tsx`, `utils/favoritesService.ts`) sincronizado con Supabase (`sql/create_favorites_table.sql`), permitiendo acceder rápidamente a documentos o accesos frecuentes.
-- Hacer clic en un anuncio o documento navega directamente al elemento en su módulo correspondiente.
+- Cada tarjeta incluye acceso directo al elemento en su módulo correspondiente (*Abrir en Anuncios* / *Abrir en Documentos*).
 
 ---
 
@@ -18,11 +19,14 @@ Agrupa los módulos generales de comunicación interna, documentación corporati
 - **Ubicación:** menú lateral *Intranet → Anuncios*.
 - **Permisos:** todos los roles autenticados (`ADMIN`, `TECH`, `SOPORTE`) pueden publicar y editar anuncios; solo `ADMIN` puede eliminarlos (`sql/fix_announcement_permissions.sql`).
 - **Características principales:**
-  - Editor de texto enriquecido basado en **TipTap** (`components/RichTextEditor.tsx`).
+  - Editor de texto enriquecido basado en **TipTap** (`components/RichTextEditor.tsx`) con encabezados, negrita, cursiva, tachado, **selector de color de texto**, listas, citas, enlaces e **imágenes dentro del cuerpo** (botón de subida, arrastrar y soltar o pegar capturas con `Ctrl+V`).
+  - **Imagen de cabecera (portada) opcional** (`cover_image_url`) cargada desde `AnnouncementModal.tsx`, visible tanto en el Dashboard (`Home.tsx`) como en la vista de Anuncios (`Announcements.tsx`) con zoom/lightbox (`components/ImageLightboxModal.tsx`).
+  - **Almacenamiento y optimización de imágenes (`utils/announcementImageUpload.ts`):** comprime y redimensiona automáticamente en el cliente (WebP/JPEG máx. 1600px, respetando GIFs) y sube al bucket público `announcement-images` de Supabase Storage (`sql/add_announcement_images.sql`), limpiando portadas antiguas al reemplazar o eliminar anuncios.
+  - **Sanitización HTML (`utils/htmlSanitizer.ts`):** todo el contenido enriquecido se sanea con `DOMPurify` antes de renderizarse en `Home.tsx` y `Announcements.tsx`.
   - Categorías (`GENERAL`, `TECH`, `RRHH`, `ADMIN`, `URGENT`) y prioridades (`LOW`, `NORMAL`, `HIGH`, `URGENT`).
-  - **Fecha de vencimiento obligatoria** (`expiresAt`) y fecha límite opcional (`deadline`), más opción de fijar anuncio (`isPinned`).
+  - **Fecha de vigencia** (`deadline`) y opción de fijar anuncio (`isPinned`).
   - Visibilidad segmentada por roles (`visibleRoles`).
-  - **Notificación por correo electrónico** opcional al publicar: permite enviar a todos los usuarios o a destinatarios seleccionados mediante `services/announcementService.ts` y la Edge Function `supabase/functions/send-announcement-email/index.ts` (Resend). Ver detalles de despliegue en [supabase/README-EMAIL.md](../supabase/README-EMAIL.md).
+  - **Notificación por correo electrónico** opcional al publicar: permite enviar a todos los usuarios o a destinatarios seleccionados mediante `services/announcementService.ts` y la Edge Function `supabase/functions/send-announcement-email/index.ts` (Resend), incluyendo la imagen de portada e imágenes responsivas en el cuerpo del correo. Ver detalles de despliegue en [supabase/README-EMAIL.md](../supabase/README-EMAIL.md).
 
 ---
 
