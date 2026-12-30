@@ -13,7 +13,9 @@ Intranet (Vercel) ──HTTPS──> Cloudflare ──túnel──> cloudflared 
 | Servidor en la intranet | Dirección | `IP_PREFIX` | Estado |
 |---|---|---|---|
 | Servidor 38 | `https://intranet-vpn.lsoftapp.com` | `10.38` | Funcionando |
-| Servidor Azure | por definir, ej. `https://vpn-azure.lsoftapp.com` | `10.0` | Pendiente |
+| Servidor Azure | `https://vpn-azure.lsoftapp.com` | `10.0` | Funcionando (TunelListosoft) |
+
+En el Servidor Azure, **TunelEcuviva** (`10.1`) no está automatizado: sus equipos se agregan a mano y debe quedar sin Sincronización en Caliente.
 
 ## Instalar en un servidor nuevo
 

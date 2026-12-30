@@ -243,7 +243,9 @@ Las pestañas superiores son los túneles. Cada una indica cuántas empresas y c
 3. Indicar el nombre del equipo y el usuario asignado. El número de PC se deja vacío salvo que se necesite uno específico.
 4. Al guardar aparece un panel con los botones **Descargar túnel** y **Copiar**. El contenido del archivo y el bloque del servidor quedan plegados.
 
-El número de PC está dentro de **Opciones avanzadas**. Los datos del túnel y sus totales se ven en el panel plegable **Información del túnel**.
+El número de PC está dentro de **Opciones avanzadas**. En los túneles con sincronización automática también está ahí la casilla **Registrar directamente en el servidor**, marcada por defecto; al desmarcarla, el equipo queda como **Manual**.
+
+Al crear el equipo, su ventana muestra el estado del envío junto a la IP. La **Configuración manual del servidor** aparece abierta solo si el equipo es manual (casilla desmarcada o túnel sin sincronización). Los datos del túnel y sus totales se ven en el panel plegable **Información del túnel**.
 
 ### Registrar un equipo en Radmin
 
@@ -286,6 +288,8 @@ La intranet avisa al servidor. En cada servidor corre la API de `vpn-api/` (ver 
 - **Crear o eliminar** un equipo se aplica en el momento.
 - **Reintentar** aparece en los equipos pendientes o con error.
 - **Sincronizar** repone los equipos del túnel que falten en el servidor, por ejemplo tras reiniciar WireGuard. No elimina los que solo existan en el servidor.
+- **Sincronizar** omite los equipos **Manual**; cada uno se puede subir con su enlace **Registrar**.
+- Si al eliminar un equipo **Manual** no se puede quitar del servidor, la intranet ofrece borrarlo solo de su registro.
 
 En Vercel se necesita la variable `VPN_API_SERVERS`, un JSON indexado por el nombre del servidor en la intranet:
 
