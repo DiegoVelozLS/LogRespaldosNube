@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 //   { action: 'apply',  peerId }    crea (o quita, si está en pending_remove) un peer
 //   { action: 'apply',  tunnelId }  sincroniza todos los peers de un túnel
 //   { action: 'detach', companyId } quita del servidor los peers de una empresa antes de borrarla
+//   { action: 'test',   tunnelId }  comprueba la conexión con el servidor sin cambiar nada
 //
 // Variable de entorno VPN_API_SERVERS, indexada por el nombre del servidor en la intranet:
 //   {"Servidor 38":{"url":"https://...","key":"..."}}
@@ -38,6 +39,29 @@ async function callServer(server: ServerApi, method: 'POST' | 'DELETE', body: ob
   throw new Error(data.error);
 }
 
+/** Consulta el estado de vpn-api (solo lectura) y explica en qué punto falla. */
+async function testServer(server: ServerApi) {
+  const start = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(`${server.url.replace(/\/+$/, '')}/status`, {
+      headers: { 'X-Agent-Key': server.key },
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    return { ok: false, error: 'El servidor no responde. Revisa la dirección, cloudflared y que el servidor esté encendido.' };
+  }
+  const data: any = await response.json().catch(() => null);
+  if (response.ok && data?.status === 'ok') {
+    return { ok: true, interface: data.interface, peers: data.peers, ms: Date.now() - start };
+  }
+  if (response.status === 401) {
+    return { ok: false, error: 'La clave configurada en Vercel no coincide con la del servidor.' };
+  }
+  if (data?.error) return { ok: false, error: `La API respondió, pero falló WireGuard: ${data.error}` };
+  return { ok: false, error: `No se llegó a la API (HTTP ${response.status}). Revisa la tarea "VPN API" y cloudflared.` };
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido.' });
 
@@ -68,6 +92,25 @@ export default async function handler(req: any, res: any) {
     const canRemove = role === 'ADMIN' || role === 'TECH';
 
     const { action, peerId, tunnelId, companyId } = req.body || {};
+    if (action === 'test' && tunnelId) {
+      const { data: tunnel, error: tunnelError } = await supabase
+        .from('vpn_tunnels').select('vpn_servers(name)').eq('id', tunnelId).single();
+      if (tunnelError) throw tunnelError;
+
+      let configured: Record<string, ServerApi>;
+      try {
+        configured = JSON.parse(process.env.VPN_API_SERVERS || '{}');
+      } catch {
+        return res.status(200).json({ ok: false, error: 'VPN_API_SERVERS no es un JSON válido.' });
+      }
+      const name = tunnel.vpn_servers?.name;
+      const target = configured[name];
+      if (!target?.url || !target?.key) {
+        return res.status(200).json({ ok: false, error: `El servidor "${name}" no está configurado en VPN_API_SERVERS.` });
+      }
+      return res.status(200).json(await testServer(target));
+    }
+
     let query = supabase.from('vpn_peers').select(PEER_FIELDS);
     if (action === 'apply' && peerId) query = query.eq('id', peerId);
     else if (action === 'apply' && tunnelId) query = query.eq('vpn_companies.tunnel_id', tunnelId);

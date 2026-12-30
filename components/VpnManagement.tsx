@@ -94,6 +94,7 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Modals state
@@ -295,6 +296,20 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
     const { problem, total } = await applyOnServer(target);
     setActionLoading(false);
     alert(problem ? `No se pudo sincronizar. ${problem}` : `Sincronización correcta (${total} equipos).`);
+  };
+
+  const handleTestConnection = async (tunnelId: string) => {
+    setTesting(true);
+    try {
+      const result = await vpnService.testConnection(tunnelId);
+      alert(result.ok
+        ? `Conexión correcta.\n\nTúnel: ${result.interface}\nPeers en el servidor: ${result.peers}\nRespuesta: ${result.ms} ms`
+        : `Falló la prueba de conexión.\n\n${result.error}`);
+    } catch (err: any) {
+      alert(`Falló la prueba de conexión.\n\n${err.message || 'Error inesperado'}`);
+    } finally {
+      setTesting(false);
+    }
   };
 
   const handleCreatePeer = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -782,6 +797,7 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
 
         {/* Información del túnel activo: datos (solo administrador) y totales */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div className="flex items-center">
           <button
             onClick={() => {
               localStorage.setItem('vpnTunnelPanel', showTunnelDetails ? 'closed' : 'open');
@@ -797,6 +813,16 @@ const VpnManagement: React.FC<VpnManagementProps> = ({ user }) => {
               </span>
             )}
           </button>
+          {activeTunnel?.id && activeTunnel.kind !== 'radmin' && (
+            <button
+              onClick={() => handleTestConnection(activeTunnel.id)}
+              disabled={testing}
+              className="shrink-0 mr-3 text-xs text-blue-600 hover:bg-blue-50 px-3 py-2 rounded-lg font-bold border border-blue-200 transition disabled:opacity-50"
+            >
+              {testing ? 'Probando…' : 'Probar conexión'}
+            </button>
+          )}
+          </div>
 
           {showTunnelDetails && (
             <div className="border-t border-slate-200 p-4 space-y-4">

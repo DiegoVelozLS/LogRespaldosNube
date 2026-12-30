@@ -892,6 +892,23 @@ export const vpnService = {
     return { total: payload.results.length, failed: failed.length, error: failed[0]?.error };
   },
 
+  /** Comprueba la conexión con el servidor del túnel. No crea ni modifica nada. */
+  testConnection: async (
+    tunnelId: string
+  ): Promise<{ ok: boolean; error?: string; interface?: string; peers?: number; ms?: number }> => {
+    const { data } = await supabase.auth.getSession();
+    const response = await fetch('/api/vpn-peers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session?.access_token}` },
+      body: JSON.stringify({ action: 'test', tunnelId }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || typeof payload?.ok !== 'boolean') {
+      throw new Error(payload?.error || `No se pudo contactar el backend (HTTP ${response.status}).`);
+    }
+    return payload;
+  },
+
   /**
    * Elimina un equipo (peer).
    * Si el túnel tiene auto_sync_server = true, request_delete_vpn_peer lo marca
